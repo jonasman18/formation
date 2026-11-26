@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../shared/ui/ui.dart';
 import '../../../shared/utils/errors.dart';
+import '../../../shared/utils/lettres.dart';
 import '../../../shared/utils/pick_file.dart';
 import '../../../shared/widgets/async_body.dart';
 import '../data/examen_repository.dart';
@@ -15,15 +17,18 @@ class ExamenEditPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Examen final')),
-      body: AsyncBody<Map<String, dynamic>?>(
-        value: ref.watch(examenEditionProvider(formationId)),
-        onRetry: () => ref.invalidate(examenEditionProvider(formationId)),
-        data: (d) => _ExamenForm(
-          key: ValueKey(d?['id'] ?? 'nouveau'),
-          formationId: formationId,
-          initial: d,
+    return FondDegrade(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(title: const Text('Examen final')),
+        body: AsyncBody<Map<String, dynamic>?>(
+          value: ref.watch(examenEditionProvider(formationId)),
+          onRetry: () => ref.invalidate(examenEditionProvider(formationId)),
+          data: (d) => _ExamenForm(
+            key: ValueKey(d?['id'] ?? 'nouveau'),
+            formationId: formationId,
+            initial: d,
+          ),
         ),
       ),
     );
@@ -132,7 +137,7 @@ class _ExamenFormState extends ConsumerState<_ExamenForm> {
         return 'Question ${i + 1} : au moins 2 choix sont nécessaires.';
       }
       if (!q.choix.any((c) => c.correct)) {
-        return 'Question ${i + 1} : cochez au moins une bonne réponse.';
+        return 'Question ${i + 1} : sélectionnez la bonne réponse.';
       }
     }
     if (_publie && _questions.isEmpty) {
@@ -308,177 +313,232 @@ class _ExamenFormState extends ConsumerState<_ExamenForm> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
 
-    return Form(
-      key: _formKey,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (_verrouille)
-            Card(
-              color: theme.colorScheme.secondaryContainer,
-              child: const Padding(
-                padding: EdgeInsets.all(12),
-                child: Text(
-                  'Des apprenants ont déjà passé cet examen. Vos modifications '
-                  's\'appliqueront aux prochaines tentatives ; les notes déjà '
-                  'obtenues ne changent pas.',
+    return Column(
+      children: [
+        Expanded(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: Form(
+                key: _formKey,
+                child: ListView(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: Esp.page,
+                    vertical: Esp.l,
+                  ),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  children: [
+                    if (_verrouille)
+                      Card(
+                        color: cs.secondaryContainer,
+                        margin: const EdgeInsets.only(bottom: Esp.m),
+                        child: Padding(
+                          padding: const EdgeInsets.all(Esp.m),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.info_outline,
+                                color: cs.onSecondaryContainer,
+                              ),
+                              const SizedBox(width: Esp.m),
+                              Expanded(
+                                child: Text(
+                                  'Des apprenants ont déjà passé cet examen. '
+                                  'Vos modifications s\'appliqueront aux '
+                                  'prochaines tentatives ; les notes déjà '
+                                  'obtenues ne changent pas.',
+                                  style: TextStyle(
+                                    color: cs.onSecondaryContainer,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+
+                    // ── Paramètres ──
+                    CarteSection(
+                      titre: 'Paramètres',
+                      icone: Icons.tune,
+                      enfants: [
+                        TextFormField(
+                          controller: _titre,
+                          decoration: const InputDecoration(
+                            labelText: 'Titre de l\'examen',
+                          ),
+                          textCapitalization: TextCapitalization.sentences,
+                          validator: (v) => (v == null || v.trim().isEmpty)
+                              ? 'Le titre est obligatoire'
+                              : null,
+                        ),
+                        const SizedBox(height: Esp.l),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: TextFormField(
+                                controller: _duree,
+                                decoration: const InputDecoration(
+                                  labelText: 'Durée (minutes)',
+                                ),
+                                keyboardType: TextInputType.number,
+                                validator: _entierPositif,
+                              ),
+                            ),
+                            const SizedBox(width: Esp.m),
+                            Expanded(
+                              child: TextFormField(
+                                controller: _tentatives,
+                                decoration: const InputDecoration(
+                                  labelText: 'Tentatives max',
+                                ),
+                                keyboardType: TextInputType.number,
+                                validator: _entierPositif,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: Esp.l),
+                        TextFormField(
+                          controller: _delai,
+                          decoration: const InputDecoration(
+                            labelText: 'Délai avant de retenter (jours)',
+                            helperText:
+                                'Quand les tentatives sont épuisées, '
+                                'l\'apprenant peut recommencer après ce délai '
+                                '(7 = une semaine).',
+                            helperMaxLines: 3,
+                          ),
+                          keyboardType: TextInputType.number,
+                          validator: _entierPositif,
+                        ),
+                        const SizedBox(height: Esp.l),
+                        Text(
+                          'Note minimale pour réussir : ${_noteMin.round()} %',
+                          style: theme.textTheme.titleSmall,
+                        ),
+                        Slider(
+                          value: _noteMin,
+                          min: 0,
+                          max: 100,
+                          divisions: 20,
+                          label: '${_noteMin.round()} %',
+                          onChanged: _busy
+                              ? null
+                              : (v) => setState(() => _noteMin = v),
+                        ),
+                      ],
+                    ),
+
+                    // ── Questions ──
+                    CarteSection(
+                      titre: 'Questions',
+                      icone: Icons.quiz_outlined,
+                      enfants: [
+                        OutlinedButton.icon(
+                          onPressed: (_busy || _generation)
+                              ? null
+                              : _genererDepuisPdf,
+                          icon: _generation
+                              ? const SizedBox(
+                                  height: 18,
+                                  width: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.auto_awesome),
+                          label: Text(
+                            _generation
+                                ? 'Génération en cours…'
+                                : 'Générer des questions depuis un PDF',
+                          ),
+                        ),
+                        const SizedBox(height: Esp.xs),
+                        Text(
+                          'Le PDF est envoyé à Google Gemini. Les questions '
+                          'générées sont des suggestions : relisez-les avant '
+                          'd\'enregistrer.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: Esp.m),
+                        Text(
+                          'Sélectionnez la bonne réponse de chaque question '
+                          '(une seule).',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                    for (var i = 0; i < _questions.length; i++)
+                      _carteQuestion(i),
+                    OutlinedButton.icon(
+                      onPressed: _busy
+                          ? null
+                          : () =>
+                                setState(() => _questions.add(_QuestionCtl())),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Ajouter une question'),
+                    ),
+                    const SizedBox(height: Esp.l),
+
+                    // ── Publication ──
+                    CarteSection(
+                      titre: 'Publication',
+                      icone: Icons.public,
+                      enfants: [
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Publier l\'examen'),
+                          subtitle: const Text(
+                            'Les apprenants à 100 % de progression pourront '
+                            'le passer. Le certificat exigera sa réussite.',
+                          ),
+                          value: _publie,
+                          onChanged: _busy
+                              ? null
+                              : (v) => setState(() => _publie = v),
+                        ),
+                      ],
+                    ),
+
+                    // ── Zone dangereuse ──
+                    if (widget.initial != null && !_verrouille) ...[
+                      const SizedBox(height: Esp.s),
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : _supprimer,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: cs.error,
+                          side: BorderSide(
+                            color: cs.error.withValues(alpha: 0.5),
+                          ),
+                        ),
+                        icon: const Icon(Icons.delete_outline),
+                        label: const Text('Supprimer l\'examen'),
+                      ),
+                    ],
+                    const SizedBox(height: Esp.xl),
+                  ],
                 ),
               ),
             ),
-            IgnorePointer(
-            ignoring: false,
-            child: Opacity(
-              opacity: 1,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextFormField(
-                    controller: _titre,
-                    decoration: const InputDecoration(
-                      labelText: 'Titre de l\'examen',
-                      border: OutlineInputBorder(),
-                    ),
-                    textCapitalization: TextCapitalization.sentences,
-                    validator: (v) => (v == null || v.trim().isEmpty)
-                        ? 'Le titre est obligatoire'
-                        : null,
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextFormField(
-                          controller: _duree,
-                          decoration: const InputDecoration(
-                            labelText: 'Durée (minutes)',
-                            border: OutlineInputBorder(),
-                          ),
-                          keyboardType: TextInputType.number,
-                          validator: _entierPositif,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextFormField(
-                          controller: _tentatives,
-                          decoration: const InputDecoration(
-                            labelText: 'Tentatives max',
-                            border: OutlineInputBorder(),
-                          ),
-                          keyboardType: TextInputType.number,
-                          validator: _entierPositif,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _delai,
-                    decoration: const InputDecoration(
-                      labelText: 'Délai avant de retenter (jours)',
-                      helperText:
-                          'Quand les tentatives sont épuisées, l\'apprenant '
-                          'peut recommencer après ce délai (7 = une semaine).',
-                      border: OutlineInputBorder(),
-                    ),
-                    keyboardType: TextInputType.number,
-                    validator: _entierPositif,
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Note minimale pour réussir : ${_noteMin.round()} %',
-                    style: theme.textTheme.titleSmall,
-                  ),
-                  Slider(
-                    value: _noteMin,
-                    min: 0,
-                    max: 100,
-                    divisions: 20,
-                    label: '${_noteMin.round()} %',
-                    onChanged: _busy
-                        ? null
-                        : (v) => setState(() => _noteMin = v),
-                  ),
-                  const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    onPressed: (_busy || _generation)
-                        ? null
-                        : _genererDepuisPdf,
-                    icon: _generation
-                        ? const SizedBox(
-                            height: 18,
-                            width: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.auto_awesome),
-                    label: Text(
-                      _generation
-                          ? 'Génération en cours…'
-                          : 'Générer des questions depuis un PDF',
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Le PDF est envoyé à Google Gemini. Les questions générées '
-                    'sont des suggestions : relisez-les avant d\'enregistrer.',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 16),
-                  Text('Questions', style: theme.textTheme.titleMedium),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Cochez toutes les bonnes réponses de chaque question.',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 12),
-                  for (var i = 0; i < _questions.length; i++) _carteQuestion(i),
-                  OutlinedButton.icon(
-                    onPressed: _busy
-                        ? null
-                        : () => setState(() => _questions.add(_QuestionCtl())),
-                    icon: const Icon(Icons.add),
-                    label: const Text('Ajouter une question'),
-                  ),
-                ],
-              ),
-            ),
           ),
-          const SizedBox(height: 16),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Publier l\'examen'),
-            subtitle: const Text(
-              'Les apprenants à 100 % de progression pourront le passer. '
-              'Le certificat exigera sa réussite.',
-            ),
-            value: _publie,
-            onChanged: _busy ? null : (v) => setState(() => _publie = v),
-          ),
-          const SizedBox(height: 8),
-          FilledButton(
-            onPressed: _busy ? null : _enregistrer,
-            child: _busy
-                ? const SizedBox(
-                    height: 20,
-                    width: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Text('Enregistrer l\'examen'),
-          ),
-          if (widget.initial != null && !_verrouille) ...[
-            const SizedBox(height: 8),
-            TextButton.icon(
-              onPressed: _busy ? null : _supprimer,
-              icon: Icon(Icons.delete_outline, color: theme.colorScheme.error),
-              label: Text(
-                'Supprimer l\'examen',
-                style: TextStyle(color: theme.colorScheme.error),
-              ),
-            ),
-          ],
-        ],
-      ),
+        ),
+        _BarreBas(
+          label: 'Enregistrer l\'examen',
+          chargement: _busy,
+          onPressed: _enregistrer,
+        ),
+      ],
     );
   }
 
@@ -487,9 +547,9 @@ class _ExamenFormState extends ConsumerState<_ExamenForm> {
     final theme = Theme.of(context);
 
     return Card(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: Esp.m),
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(Esp.m),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -514,48 +574,70 @@ class _ExamenFormState extends ConsumerState<_ExamenForm> {
             ),
             TextFormField(
               controller: q.enonce,
-              decoration: const InputDecoration(
-                labelText: 'Énoncé',
-                border: OutlineInputBorder(),
-              ),
+              decoration: const InputDecoration(labelText: 'Énoncé'),
               minLines: 2,
               maxLines: 5,
               textCapitalization: TextCapitalization.sentences,
               validator: (v) =>
                   (v == null || v.trim().isEmpty) ? 'Écrivez l\'énoncé' : null,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: Esp.m),
             for (var j = 0; j < q.choix.length; j++)
-              Row(
-                children: [
-                  Checkbox(
-                    value: q.choix[j].correct,
-                    onChanged: _busy
-                        ? null
-                        : (v) =>
-                              setState(() => q.choix[j].correct = v ?? false),
-                  ),
-                  Expanded(
-                    child: TextFormField(
-                      controller: q.choix[j].texte,
-                      decoration: InputDecoration(
-                        labelText: 'Choix ${j + 1}',
-                        isDense: true,
+              Padding(
+                padding: const EdgeInsets.only(bottom: Esp.m),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: IconButton(
+                        tooltip: 'Bonne réponse',
+                        icon: Icon(
+                          q.choix[j].correct
+                              ? Icons.radio_button_checked
+                              : Icons.radio_button_unchecked,
+                          color: q.choix[j].correct
+                              ? couleurSucces(context)
+                              : null,
+                        ),
+                        onPressed: _busy
+                            ? null
+                            : () => setState(() {
+                                for (var k = 0; k < q.choix.length; k++) {
+                                  q.choix[k].correct = (k == j);
+                                }
+                              }),
                       ),
-                      validator: (v) => (v == null || v.trim().isEmpty)
-                          ? 'Texte obligatoire'
-                          : null,
                     ),
-                  ),
-                  if (q.choix.length > 2)
-                    IconButton(
-                      tooltip: 'Retirer ce choix',
-                      icon: const Icon(Icons.close),
-                      onPressed: _busy
-                          ? null
-                          : () => setState(() => q.choix.removeAt(j).dispose()),
+                    Expanded(
+                      child: TextFormField(
+                        controller: q.choix[j].texte,
+                        minLines: 1,
+                        maxLines: 4,
+                        textCapitalization: TextCapitalization.sentences,
+                        decoration: InputDecoration(
+                          labelText: 'Choix ${lettreChoix(j)}',
+                        ),
+                        validator: (v) => (v == null || v.trim().isEmpty)
+                            ? 'Texte obligatoire'
+                            : null,
+                      ),
                     ),
-                ],
+                    if (q.choix.length > 2)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: IconButton(
+                          tooltip: 'Retirer ce choix',
+                          icon: const Icon(Icons.close),
+                          onPressed: _busy
+                              ? null
+                              : () => setState(
+                                  () => q.choix.removeAt(j).dispose(),
+                                ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             TextButton.icon(
               onPressed: _busy
@@ -565,6 +647,56 @@ class _ExamenFormState extends ConsumerState<_ExamenForm> {
               label: const Text('Ajouter un choix'),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Barre fixe en bas : bouton principal toujours visible.
+class _BarreBas extends StatelessWidget {
+  const _BarreBas({
+    required this.label,
+    required this.chargement,
+    required this.onPressed,
+  });
+
+  final String label;
+  final bool chargement;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        border: Border(top: BorderSide(color: cs.outlineVariant)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            Esp.page,
+            Esp.m,
+            Esp.page,
+            Esp.m,
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: SizedBox(
+                width: double.infinity,
+                child: BoutonChargement(
+                  label: label,
+                  icone: Icons.save_outlined,
+                  labelChargement: 'Enregistrement…',
+                  chargement: chargement,
+                  onPressed: onPressed,
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

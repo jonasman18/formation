@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../core/supabase/supabase_providers.dart';
+import '../../../shared/ui/ui.dart';
 import '../../../shared/widgets/avatar_utilisateur.dart';
 import '../../../shared/widgets/learner_shell.dart';
 import '../../auth/presentation/auth_providers.dart';
-import '../data/profil_repository.dart';
-import 'package:go_router/go_router.dart';
 import '../../gamification/presentation/carte_points.dart';
-import '../../../shared/ui/ui.dart';
+import '../data/profil_repository.dart';
 
 class ProfilPage extends ConsumerStatefulWidget {
   const ProfilPage({super.key});
@@ -113,11 +113,36 @@ class _ProfilPageState extends ConsumerState<ProfilPage> {
     }
   }
 
-    @override
+  Future<void> _deconnexion() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Se déconnecter ?'),
+        content: const Text(
+          'Vous devrez vous reconnecter pour accéder à vos formations.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Se déconnecter'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await ref.read(authRepositoryProvider).signOut();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final profil = ref.watch(currentProfileProvider);
     final email = ref.watch(supabaseClientProvider).auth.currentUser?.email;
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
 
     return PageAsync(
       titre: 'Profil',
@@ -126,6 +151,8 @@ class _ProfilPageState extends ConsumerState<ProfilPage> {
       onRetry: () => ref.invalidate(currentProfileProvider),
       enfants: (p) {
         final aUnePhoto = p?.avatarUrl != null && p!.avatarUrl!.isNotEmpty;
+        final apprenant = p?.role.name == 'apprenant';
+        final nomAffiche = nomPrenom(p?.nom, p?.prenom, p?.fullName ?? '');
         return [
           Center(
             child: GestureDetector(
@@ -134,7 +161,7 @@ class _ProfilPageState extends ConsumerState<ProfilPage> {
                 alignment: Alignment.center,
                 children: [
                   AvatarUtilisateur(
-                    nomComplet: p?.fullName ?? '',
+                    nomComplet: nomAffiche,
                     url: p?.avatarUrl,
                     rayon: 52,
                   ),
@@ -149,12 +176,8 @@ class _ProfilPageState extends ConsumerState<ProfilPage> {
                     bottom: 0,
                     child: CircleAvatar(
                       radius: 16,
-                      backgroundColor: theme.colorScheme.primary,
-                      child: Icon(
-                        Icons.edit,
-                        size: 16,
-                        color: theme.colorScheme.onPrimary,
-                      ),
+                      backgroundColor: cs.primary,
+                      child: Icon(Icons.edit, size: 16, color: cs.onPrimary),
                     ),
                   ),
                 ],
@@ -163,46 +186,89 @@ class _ProfilPageState extends ConsumerState<ProfilPage> {
           ),
           const SizedBox(height: Esp.l),
           Center(
-            child: Text(p?.fullName ?? '', style: theme.textTheme.titleLarge),
+            child: Text(nomAffiche, style: theme.textTheme.titleLarge),
           ),
           if (email != null)
             Center(
               child: Text(
                 email,
                 style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+                  color: cs.onSurfaceVariant,
                 ),
               ),
             ),
           const SizedBox(height: Esp.s),
           Center(child: Pastille(p?.role.label ?? '', ton: Ton.info)),
           const SizedBox(height: Esp.xl),
-          if (p?.role.name == 'apprenant') ...[
+          if (apprenant) ...[
             const CartePoints(),
             const SizedBox(height: Esp.m),
-            OutlinedButton.icon(
-              onPressed: () => context.push('/profil/certificats'),
-              icon: const Icon(Icons.workspace_premium_outlined),
-              label: const Text('Mes certificats'),
-            ),
-            const SizedBox(height: Esp.m),
           ],
-
-          OutlinedButton.icon(
-            onPressed: p == null
-                ? null
-                : () => _modifierNom(p.nom ?? '', p.prenom ?? ''),
-            icon: const Icon(Icons.badge_outlined),
-            label: const Text('Modifier mon nom'),
+          _CarteActions(
+            actions: [
+              if (apprenant)
+                _Action(
+                  icone: Icons.workspace_premium_outlined,
+                  titre: 'Mes certificats',
+                  onTap: () => context.push('/profil/certificats'),
+                ),
+              _Action(
+                icone: Icons.badge_outlined,
+                titre: 'Modifier mon nom',
+                onTap: p == null
+                    ? null
+                    : () => _modifierNom(p.nom ?? '', p.prenom ?? ''),
+              ),
+            ],
           ),
-          const SizedBox(height: Esp.m),
+          const SizedBox(height: Esp.xl),
           OutlinedButton.icon(
-            onPressed: () => ref.read(authRepositoryProvider).signOut(),
+            onPressed: _deconnexion,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: cs.error,
+              side: BorderSide(color: cs.error.withValues(alpha: 0.5)),
+            ),
             icon: const Icon(Icons.logout),
             label: const Text('Se déconnecter'),
           ),
         ];
       },
+    );
+  }
+}
+
+class _Action {
+  const _Action({required this.icone, required this.titre, this.onTap});
+  final IconData icone;
+  final String titre;
+  final VoidCallback? onTap;
+}
+
+/// Carte de lignes cliquables séparées par un trait fin.
+class _CarteActions extends StatelessWidget {
+  const _CarteActions({required this.actions});
+
+  final List<_Action> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (var i = 0; i < actions.length; i++) ...[
+            if (i > 0) Divider(height: 1, indent: 56, color: cs.outlineVariant),
+            ListTile(
+              leading: Icon(actions[i].icone, color: cs.primary),
+              title: Text(actions[i].titre),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: actions[i].onTap,
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -245,15 +311,15 @@ class _NomDialogState extends State<_NomDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             TextFormField(
-              controller: _prenom,
-              decoration: const InputDecoration(labelText: 'Prénom'),
+              controller: _nom,
+              decoration: const InputDecoration(labelText: 'Nom'),
               textCapitalization: TextCapitalization.words,
               validator: _requis,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: Esp.s),
             TextFormField(
-              controller: _nom,
-              decoration: const InputDecoration(labelText: 'Nom'),
+              controller: _prenom,
+              decoration: const InputDecoration(labelText: 'Prénom'),
               textCapitalization: TextCapitalization.words,
               validator: _requis,
             ),

@@ -4,9 +4,10 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme/theme_mode.dart';
 import '../../features/auth/presentation/auth_providers.dart';
-import '../../features/notifications/presentation/notifications_providers.dart';
-import 'avatar_utilisateur.dart';
 import '../../features/gamification/presentation/ligne_points.dart';
+import '../../features/notifications/presentation/notifications_providers.dart';
+import '../ui/ui.dart';
+import 'avatar_utilisateur.dart';
 
 /// Clé du Scaffold du menu : permet de l'ouvrir depuis n'importe quelle page.
 final GlobalKey<ScaffoldState> shellScaffoldKey = GlobalKey<ScaffoldState>();
@@ -112,6 +113,11 @@ class LearnerShell extends ConsumerWidget {
       return Badge(label: Text('$nonLues'), child: icon);
     }
 
+    // « Nom Prénom » (nom d'abord).
+    final nomAffiche = profil == null
+        ? ''
+        : nomPrenom(profil.nom, profil.prenom, profil.fullName);
+
     return Scaffold(
       key: shellScaffoldKey,
       drawer: NavigationDrawer(
@@ -154,7 +160,7 @@ class LearnerShell extends ConsumerWidget {
                       child: Row(
                         children: [
                           AvatarUtilisateur(
-                            nomComplet: profil.fullName,
+                            nomComplet: nomAffiche,
                             url: profil.avatarUrl,
                             rayon: 22,
                           ),
@@ -164,7 +170,7 @@ class LearnerShell extends ConsumerWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  profil.fullName,
+                                  nomAffiche,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: Theme.of(context).textTheme.titleSmall,
@@ -209,6 +215,7 @@ class MenuButton extends ConsumerWidget {
     const menu = Icon(Icons.menu);
     return IconButton(
       tooltip: 'Menu',
+      color: Theme.of(context).colorScheme.primary,
       icon: nonLues == 0 ? menu : Badge(label: Text('$nonLues'), child: menu),
       onPressed: () => shellScaffoldKey.currentState?.openDrawer(),
     );

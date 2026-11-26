@@ -87,7 +87,7 @@ class AppTheme {
         elevation: 0,
         color: cs.surfaceContainerLowest,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(18),
           side: BorderSide(color: cs.outlineVariant),
         ),
       ),

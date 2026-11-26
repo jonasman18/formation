@@ -3,10 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/theme/theme_mode.dart';
 import '../../../shared/utils/errors.dart';
 import '../../../shared/widgets/auth_field.dart';
 import 'auth_providers.dart';
-import '../../../core/theme/theme_mode.dart';
 
 final _emailValide = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
@@ -26,12 +26,12 @@ class RegisterPage extends ConsumerStatefulWidget {
 }
 
 class _RegisterPageState extends ConsumerState<RegisterPage> {
-  final _prenom = TextEditingController();
   final _nom = TextEditingController();
+  final _prenom = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
-  final _prenomFocus = FocusNode();
   final _nomFocus = FocusNode();
+  final _prenomFocus = FocusNode();
   final _emailFocus = FocusNode();
   final _passwordFocus = FocusNode();
   bool _busy = false;
@@ -43,19 +43,19 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
 
   /// Erreurs de validation affichées sous les champs. Elles sont gérées
   /// ici à la main : on les efface simplement en les remettant à null.
-  String? _prenomErreur;
   String? _nomErreur;
+  String? _prenomErreur;
   String? _emailErreur;
   String? _passwordErreur;
 
   @override
   void dispose() {
-    _prenom.dispose();
     _nom.dispose();
+    _prenom.dispose();
     _email.dispose();
     _password.dispose();
-    _prenomFocus.dispose();
     _nomFocus.dispose();
+    _prenomFocus.dispose();
     _emailFocus.dispose();
     _passwordFocus.dispose();
     super.dispose();
@@ -63,14 +63,14 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
 
   // Pendant la frappe (après une première tentative) : on revalide, sauf
   // si le champ est vide, auquel cas on n'affiche rien.
-  void _prenomChange(String v) {
-    if (!_tentative) return;
-    setState(() => _prenomErreur = v.isEmpty ? null : _validerRequis(v));
-  }
-
   void _nomChange(String v) {
     if (!_tentative) return;
     setState(() => _nomErreur = v.isEmpty ? null : _validerRequis(v));
+  }
+
+  void _prenomChange(String v) {
+    if (!_tentative) return;
+    setState(() => _prenomErreur = v.isEmpty ? null : _validerRequis(v));
   }
 
   void _emailChange(String v) {
@@ -86,23 +86,23 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
   Future<void> _submit() async {
     if (_busy) return;
 
-    final prenomErr = _validerRequis(_prenom.text);
     final nomErr = _validerRequis(_nom.text);
+    final prenomErr = _validerRequis(_prenom.text);
     final emailErr = _validerEmail(_email.text);
     final passErr = _validerMotDePasse(_password.text);
     setState(() {
       _tentative = true;
-      _prenomErreur = prenomErr;
       _nomErreur = nomErr;
+      _prenomErreur = prenomErr;
       _emailErreur = emailErr;
       _passwordErreur = passErr;
     });
-    if (prenomErr != null) {
-      _prenomFocus.requestFocus();
-      return;
-    }
     if (nomErr != null) {
       _nomFocus.requestFocus();
+      return;
+    }
+    if (prenomErr != null) {
+      _prenomFocus.requestFocus();
       return;
     }
     if (emailErr != null) {
@@ -280,31 +280,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TextField(
-                controller: _prenom,
-                focusNode: _prenomFocus,
-                textCapitalization: TextCapitalization.words,
-                textInputAction: TextInputAction.next,
-                autofillHints: const [AutofillHints.givenName],
-                decoration: authInputDecoration(
-                  scheme,
-                  label: 'Prénom',
-                  icon: Icons.person_outline,
-                  errorText: _prenomErreur,
-                  suffix: ClearFieldButton(
-                    controller: _prenom,
-                    focusNode: _prenomFocus,
-                    tooltip: 'Effacer le prénom',
-                    onCleared: () => setState(() {
-                      _prenomErreur = null;
-                      _error = null;
-                    }),
-                  ),
-                ),
-                onChanged: _prenomChange,
-                onSubmitted: (_) => _nomFocus.requestFocus(),
-              ),
-              const SizedBox(height: 16),
+              // Nom d'abord, puis prénom.
               TextField(
                 controller: _nom,
                 focusNode: _nomFocus,
@@ -327,6 +303,31 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                   ),
                 ),
                 onChanged: _nomChange,
+                onSubmitted: (_) => _prenomFocus.requestFocus(),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _prenom,
+                focusNode: _prenomFocus,
+                textCapitalization: TextCapitalization.words,
+                textInputAction: TextInputAction.next,
+                autofillHints: const [AutofillHints.givenName],
+                decoration: authInputDecoration(
+                  scheme,
+                  label: 'Prénom',
+                  icon: Icons.person_outline,
+                  errorText: _prenomErreur,
+                  suffix: ClearFieldButton(
+                    controller: _prenom,
+                    focusNode: _prenomFocus,
+                    tooltip: 'Effacer le prénom',
+                    onCleared: () => setState(() {
+                      _prenomErreur = null;
+                      _error = null;
+                    }),
+                  ),
+                ),
+                onChanged: _prenomChange,
                 onSubmitted: (_) => _emailFocus.requestFocus(),
               ),
               const SizedBox(height: 16),

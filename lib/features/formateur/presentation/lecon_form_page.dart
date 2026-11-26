@@ -3,12 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../shared/ui/ui.dart';
 import '../../../shared/utils/errors.dart';
 import '../../../shared/widgets/async_body.dart';
 import '../../cours/domain/cours.dart';
 import '../../cours/presentation/cours_providers.dart';
-import 'formateur_providers.dart';
 import '../../cours/presentation/ouvrir_ressource.dart';
+import 'formateur_providers.dart';
 
 const _tailleMaxOctets = 50 * 1024 * 1024; // limite du plan gratuit Supabase
 
@@ -31,24 +32,30 @@ class LeconFormPage extends ConsumerWidget {
     // On garde l'ancienne valeur pendant un rechargement (le formulaire n'est pas détruit).
     final items = modules.hasValue ? modules.value : null;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(leconId == null ? 'Nouvelle leçon' : 'Modifier la leçon'),
+    return FondDegrade(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          title: Text(leconId == null ? 'Nouvelle leçon' : 'Modifier la leçon'),
+        ),
+        body: items == null
+            ? AsyncBody<List<Module>>(
+                value: modules,
+                onRetry: () => ref.invalidate(modulesProvider(formationId)),
+                data: (_) => const SizedBox.shrink(),
+              )
+            : _corps(items, modules.isLoading),
       ),
-      body: items == null
-          ? AsyncBody<List<Module>>(
-              value: modules,
-              onRetry: () => ref.invalidate(modulesProvider(formationId)),
-              data: (_) => const SizedBox.shrink(),
-            )
-          : _corps(items, modules.isLoading),
     );
   }
 
   Widget _corps(List<Module> items, bool enChargement) {
     final module = items.where((m) => m.id == moduleId).firstOrNull;
     if (module == null) {
-      return const Center(child: Text('Module introuvable.'));
+      return const EtatVide(
+        icone: Icons.search_off,
+        message: 'Module introuvable.',
+      );
     }
     Lecon? lecon;
     if (leconId != null) {
@@ -56,7 +63,10 @@ class LeconFormPage extends ConsumerWidget {
       if (lecon == null) {
         return enChargement
             ? const Center(child: CircularProgressIndicator())
-            : const Center(child: Text('Leçon introuvable.'));
+            : const EtatVide(
+                icone: Icons.search_off,
+                message: 'Leçon introuvable.',
+              );
       }
     }
     final ordre =
@@ -178,9 +188,7 @@ class _LeconFormState extends ConsumerState<_LeconForm> {
             ),
           ),
         );
-        router.pushReplacement(
-          '$_retour/module/${widget.moduleId}/lecon/$id',
-        );
+        router.pushReplacement('$_retour/module/${widget.moduleId}/lecon/$id');
       } else {
         await repo.modifierLecon(
           widget.initial!.id,
@@ -233,7 +241,7 @@ class _LeconFormState extends ConsumerState<_LeconForm> {
         );
         ajoutes++;
       }
-      if (ajoutes > 0) _msg('$ajoutes fichier(s) ajouté(s) ✓');
+      if (ajoutes > 0) _msg('$ajoutes fichier(s) ajouté(s)');
     } catch (e) {
       _msg(humanError(e));
     } finally {
@@ -263,7 +271,7 @@ class _LeconFormState extends ConsumerState<_LeconForm> {
       'Ses fichiers et la progression des apprenants seront aussi supprimés.',
     );
     if (!ok) return;
-    if (!mounted) return; // corrige use_build_context_synchronously
+    if (!mounted) return;
 
     final router = GoRouter.of(context);
     final repo = ref.read(formateurRepositoryProvider);
@@ -289,130 +297,205 @@ class _LeconFormState extends ConsumerState<_LeconForm> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final lecon = widget.initial;
     final occupe = _busy || _envoiEnCours != null;
 
-    return Form(
-      key: _formKey,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          TextFormField(
-            controller: _titre,
-            decoration: const InputDecoration(
-              labelText: 'Titre de la leçon',
-              border: OutlineInputBorder(),
-            ),
-            textCapitalization: TextCapitalization.sentences,
-            validator: (v) => (v == null || v.trim().isEmpty)
-                ? 'Le titre est obligatoire'
-                : null,
-          ),
-          const SizedBox(height: 16),
-          TextFormField(
-            controller: _contenu,
-            decoration: const InputDecoration(
-              labelText: 'Texte de la leçon (facultatif)',
-              border: OutlineInputBorder(),
-              alignLabelWithHint: true,
-            ),
-            minLines: 6,
-            maxLines: 20,
-            textCapitalization: TextCapitalization.sentences,
-          ),
-          const SizedBox(height: 16),
-          FilledButton(
-            onPressed: occupe ? null : _enregistrer,
-            child: _busy
-                ? const SizedBox(
-                    height: 20,
-                    width: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : Text(lecon == null ? 'Créer la leçon' : 'Enregistrer'),
-          ),
-          const SizedBox(height: 24),
-          const Divider(),
-          const SizedBox(height: 8),
-          Text('Fichiers de la leçon', style: theme.textTheme.titleMedium),
-          const SizedBox(height: 8),
-          if (lecon == null)
-            Text(
-              'Créez d\'abord la leçon : vous pourrez ensuite y ajouter des PDF et des vidéos.',
-              style: theme.textTheme.bodySmall,
-            )
-          else ...[
-            if (lecon.ressources.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 8),
-                child: Text('Aucun fichier pour le moment.'),
+    return Column(
+      children: [
+        Expanded(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: Form(
+                key: _formKey,
+                child: ListView(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: Esp.page,
+                    vertical: Esp.l,
+                  ),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  children: [
+                    // ── Contenu de la leçon ──
+                    CarteSection(
+                      titre: 'Leçon',
+                      icone: Icons.article_outlined,
+                      enfants: [
+                        TextFormField(
+                          controller: _titre,
+                          decoration: const InputDecoration(
+                            labelText: 'Titre de la leçon',
+                          ),
+                          textCapitalization: TextCapitalization.sentences,
+                          validator: (v) => (v == null || v.trim().isEmpty)
+                              ? 'Le titre est obligatoire'
+                              : null,
+                        ),
+                        const SizedBox(height: Esp.l),
+                        TextFormField(
+                          controller: _contenu,
+                          decoration: const InputDecoration(
+                            labelText: 'Texte de la leçon (facultatif)',
+                            alignLabelWithHint: true,
+                          ),
+                          minLines: 6,
+                          maxLines: 20,
+                          textCapitalization: TextCapitalization.sentences,
+                        ),
+                      ],
+                    ),
+
+                    // ── Fichiers ──
+                    CarteSection(
+                      titre: 'Fichiers de la leçon',
+                      icone: Icons.attach_file,
+                      enfants: [
+                        if (lecon == null)
+                          Text(
+                            'Créez d\'abord la leçon : vous pourrez ensuite y '
+                            'ajouter des PDF et des vidéos.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
+                          )
+                        else ...[
+                          if (lecon.ressources.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: Esp.s),
+                              child: Text(
+                                'Aucun fichier pour le moment.',
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          for (final r in lecon.ressources)
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              onTap: () => ouvrirRessource(context, r),
+                              leading: Icon(
+                                r.type == TypeLecon.video
+                                    ? Icons.play_circle_outline
+                                    : Icons.picture_as_pdf_outlined,
+                                color: cs.primary,
+                              ),
+                              title: Text(
+                                r.nom,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              subtitle: Text(
+                                r.type == TypeLecon.video
+                                    ? 'Vidéo · appuyer pour lire'
+                                    : 'PDF · appuyer pour ouvrir',
+                              ),
+                              trailing: IconButton(
+                                tooltip: 'Retirer',
+                                icon: const Icon(Icons.delete_outline),
+                                onPressed: occupe ? null : () => _retirer(r),
+                              ),
+                            ),
+                          const SizedBox(height: Esp.s),
+                          Wrap(
+                            spacing: Esp.s,
+                            runSpacing: Esp.s,
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: occupe
+                                    ? null
+                                    : () => _ajouter(TypeLecon.pdf),
+                                icon: const Icon(Icons.picture_as_pdf_outlined),
+                                label: const Text('Ajouter des PDF'),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: occupe
+                                    ? null
+                                    : () => _ajouter(TypeLecon.video),
+                                icon: const Icon(Icons.video_file_outlined),
+                                label: const Text('Ajouter des vidéos'),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: Esp.s),
+                          Text(
+                            'Les fichiers sont enregistrés dès leur envoi. '
+                            'Taille maximale : 50 Mo par fichier.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                          if (_envoiEnCours != null) ...[
+                            const SizedBox(height: Esp.m),
+                            const LinearProgressIndicator(),
+                            const SizedBox(height: Esp.xs),
+                            Text(
+                              'Envoi de « $_envoiEnCours » en cours, '
+                              'patientez…',
+                            ),
+                          ],
+                        ],
+                      ],
+                    ),
+
+                    // ── Zone dangereuse ──
+                    if (lecon != null) ...[
+                      const SizedBox(height: Esp.s),
+                      OutlinedButton.icon(
+                        onPressed: occupe ? null : _supprimerLecon,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: cs.error,
+                          side: BorderSide(
+                            color: cs.error.withValues(alpha: 0.5),
+                          ),
+                        ),
+                        icon: const Icon(Icons.delete_outline),
+                        label: const Text('Supprimer la leçon'),
+                      ),
+                    ],
+                    const SizedBox(height: Esp.xl),
+                  ],
+                ),
               ),
-            for (final r in lecon.ressources)
-              Card(
-                margin: const EdgeInsets.only(bottom: 8),
-                child: ListTile(
-                  onTap: () => ouvrirRessource(context, r),
-                  leading: Icon(
-                    r.type == TypeLecon.video
-                        ? Icons.play_circle_outline
-                        : Icons.picture_as_pdf_outlined,
-                  ),
-                  title: Text(
-                    r.nom,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Text(
-                    r.type == TypeLecon.video
-                        ? 'Vidéo · appuyer pour lire'
-                        : 'PDF · appuyer pour ouvrir',
-                  ),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: occupe ? null : () => _retirer(r),
+            ),
+          ),
+        ),
+
+        // ── Barre fixe : bouton principal toujours visible ──
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerLow,
+            border: Border(top: BorderSide(color: cs.outlineVariant)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                Esp.page,
+                Esp.m,
+                Esp.page,
+                Esp.m,
+              ),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 720),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: BoutonChargement(
+                      label: lecon == null ? 'Créer la leçon' : 'Enregistrer',
+                      icone: Icons.save_outlined,
+                      labelChargement: 'Enregistrement…',
+                      chargement: _busy,
+                      onPressed: occupe ? null : _enregistrer,
+                    ),
                   ),
                 ),
               ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: occupe ? null : () => _ajouter(TypeLecon.pdf),
-                  icon: const Icon(Icons.picture_as_pdf_outlined),
-                  label: const Text('Ajouter des PDF'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: occupe ? null : () => _ajouter(TypeLecon.video),
-                  icon: const Icon(Icons.video_file_outlined),
-                  label: const Text('Ajouter des vidéos'),
-                ),
-              ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              'Les fichiers sont enregistrés dès leur envoi. Taille maximale : 50 Mo par fichier.',
-              style: theme.textTheme.bodySmall,
-            ),
-            if (_envoiEnCours != null) ...[
-              const SizedBox(height: 12),
-              const LinearProgressIndicator(),
-              const SizedBox(height: 4),
-              Text('Envoi de « $_envoiEnCours » en cours, patientez…'),
-            ],
-            const SizedBox(height: 16),
-            TextButton.icon(
-              onPressed: occupe ? null : _supprimerLecon,
-              icon: Icon(Icons.delete_outline, color: theme.colorScheme.error),
-              label: Text(
-                'Supprimer la leçon',
-                style: TextStyle(color: theme.colorScheme.error),
-              ),
-            ),
-          ],
-        ],
-      ),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -2,15 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../shared/ui/ui.dart';
 import '../../../shared/utils/errors.dart';
+import '../../../shared/utils/lettres.dart';
+import '../../../shared/utils/pick_file.dart';
 import '../../../shared/widgets/async_body.dart';
 import '../../cours/presentation/cours_providers.dart';
 import '../../quiz/presentation/quiz_providers.dart';
+import '../data/quiz_ia_service.dart';
 import '../domain/quiz_edition.dart';
 import 'formateur_providers.dart';
-import '../../../shared/utils/pick_file.dart';
-import '../data/quiz_ia_service.dart';
-
 
 /// Création (quizId == null) ou modification d'un quiz.
 class QuizEditPage extends ConsumerWidget {
@@ -124,6 +125,7 @@ class _QuizFormState extends ConsumerState<_QuizForm> {
   }
 
   String get _retour => '/formateur/formation/${widget.formationId}/contenu';
+
   /// Revient à la page précédente ; repli sur la liste du contenu si la pile est vide.
   void _revenir(GoRouter router) {
     if (router.canPop()) {
@@ -145,7 +147,7 @@ class _QuizFormState extends ConsumerState<_QuizForm> {
         return 'Question ${i + 1} : au moins 2 choix sont nécessaires.';
       }
       if (!q.choix.any((c) => c.correct)) {
-        return 'Question ${i + 1} : cochez au moins une bonne réponse.';
+        return 'Question ${i + 1} : sélectionnez la bonne réponse.';
       }
     }
     return null;
@@ -228,104 +230,6 @@ class _QuizFormState extends ConsumerState<_QuizForm> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Form(
-      key: _formKey,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          TextFormField(
-            controller: _titre,
-            decoration: const InputDecoration(
-              labelText: 'Titre du quiz',
-              border: OutlineInputBorder(),
-            ),
-            textCapitalization: TextCapitalization.sentences,
-            validator: (v) => (v == null || v.trim().isEmpty)
-                ? 'Le titre est obligatoire'
-                : null,
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Note minimale pour réussir : ${_noteMin.round()} %',
-            style: theme.textTheme.titleSmall,
-          ),
-          Slider(
-            value: _noteMin,
-            min: 0,
-            max: 100,
-            divisions: 20,
-            label: '${_noteMin.round()} %',
-            onChanged: _busy ? null : (v) => setState(() => _noteMin = v),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: (_busy || _generation) ? null : _genererDepuisPdf,
-            icon: _generation
-                ? const SizedBox(
-                    height: 18,
-                    width: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.auto_awesome),
-            label: Text(
-              _generation
-                  ? 'Génération en cours…'
-                  : 'Générer des questions depuis un PDF',
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Le PDF est envoyé à Google Gemini. Les questions générées sont '
-            'des suggestions : relisez-les avant d\'enregistrer.',
-            style: theme.textTheme.bodySmall,
-          ),
-          const SizedBox(height: 16),
-          Text('Questions', style: theme.textTheme.titleMedium),
-          const SizedBox(height: 4),
-          Text(
-            'Cochez toutes les bonnes réponses de chaque question.',
-            style: theme.textTheme.bodySmall,
-          ),
-          const SizedBox(height: 12),
-          for (var i = 0; i < _questions.length; i++) _carteQuestion(i),
-          OutlinedButton.icon(
-            onPressed: _busy
-                ? null
-                : () => setState(() => _questions.add(_QuestionCtl())),
-            icon: const Icon(Icons.add),
-            label: const Text('Ajouter une question'),
-          ),
-          const SizedBox(height: 24),
-          FilledButton(
-            onPressed: _busy ? null : _enregistrer,
-            child: _busy
-                ? const SizedBox(
-                    height: 20,
-                    width: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Text('Enregistrer le quiz'),
-          ),
-          if (widget.initial != null) ...[
-            const SizedBox(height: 8),
-            TextButton.icon(
-              onPressed: _busy ? null : _supprimer,
-              icon: Icon(Icons.delete_outline, color: theme.colorScheme.error),
-              label: Text(
-                'Supprimer le quiz',
-                style: TextStyle(color: theme.colorScheme.error),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
   }
 
   Future<int?> _demanderNombre() {
@@ -413,15 +317,116 @@ class _QuizFormState extends ConsumerState<_QuizForm> {
       if (mounted) setState(() => _generation = false);
     }
   }
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
 
-  Widget _carteQuestion(int i) {
+    return Form(
+      key: _formKey,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: ListView(
+            padding: const EdgeInsets.all(Esp.l),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            children: [
+              TextFormField(
+                controller: _titre,
+                decoration: const InputDecoration(labelText: 'Titre du quiz'),
+                textCapitalization: TextCapitalization.sentences,
+                validator: (v) => (v == null || v.trim().isEmpty)
+                    ? 'Le titre est obligatoire'
+                    : null,
+              ),
+              const SizedBox(height: Esp.l),
+              Text(
+                'Note minimale pour réussir : ${_noteMin.round()} %',
+                style: theme.textTheme.titleSmall,
+              ),
+              Slider(
+                value: _noteMin,
+                min: 0,
+                max: 100,
+                divisions: 20,
+                label: '${_noteMin.round()} %',
+                onChanged: _busy ? null : (v) => setState(() => _noteMin = v),
+              ),
+              const SizedBox(height: Esp.s),
+              OutlinedButton.icon(
+                onPressed: (_busy || _generation) ? null : _genererDepuisPdf,
+                icon: _generation
+                    ? const SizedBox(
+                        height: 18,
+                        width: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.auto_awesome),
+                label: Text(
+                  _generation
+                      ? 'Génération en cours…'
+                      : 'Générer des questions depuis un PDF',
+                ),
+              ),
+              const SizedBox(height: Esp.xs),
+              Text(
+                'Le PDF est envoyé à Google Gemini. Les questions générées '
+                'sont des suggestions : relisez-les avant d\'enregistrer.',
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: Esp.l),
+              Text('Questions', style: theme.textTheme.titleMedium),
+              const SizedBox(height: Esp.xs),
+              Text(
+                'Sélectionnez la bonne réponse de chaque question (une seule).',
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: Esp.m),
+              for (var i = 0; i < _questions.length; i++) _carteQuestion(i),
+              OutlinedButton.icon(
+                onPressed: _busy
+                    ? null
+                    : () => setState(() => _questions.add(_QuestionCtl())),
+                icon: const Icon(Icons.add),
+                label: const Text('Ajouter une question'),
+              ),
+              const SizedBox(height: Esp.xl),
+              BoutonChargement(
+                label: 'Enregistrer le quiz',
+                labelChargement: 'Enregistrement…',
+                icone: Icons.save_outlined,
+                chargement: _busy,
+                onPressed: _enregistrer,
+              ),
+              if (widget.initial != null) ...[
+                const SizedBox(height: Esp.s),
+                TextButton.icon(
+                  onPressed: _busy ? null : _supprimer,
+                  icon: Icon(
+                    Icons.delete_outline,
+                    color: theme.colorScheme.error,
+                  ),
+                  label: Text(
+                    'Supprimer le quiz',
+                    style: TextStyle(color: theme.colorScheme.error),
+                  ),
+                ),
+              ],
+              const SizedBox(height: Esp.xl),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+   Widget _carteQuestion(int i) {
     final q = _questions[i];
     final theme = Theme.of(context);
 
     return Card(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: Esp.m),
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(Esp.m),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -446,48 +451,70 @@ class _QuizFormState extends ConsumerState<_QuizForm> {
             ),
             TextFormField(
               controller: q.enonce,
-              decoration: const InputDecoration(
-                labelText: 'Énoncé',
-                border: OutlineInputBorder(),
-              ),
+              decoration: const InputDecoration(labelText: 'Énoncé'),
               minLines: 2,
               maxLines: 5,
               textCapitalization: TextCapitalization.sentences,
               validator: (v) =>
                   (v == null || v.trim().isEmpty) ? 'Écrivez l\'énoncé' : null,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: Esp.m),
             for (var j = 0; j < q.choix.length; j++)
-              Row(
-                children: [
-                  Checkbox(
-                    value: q.choix[j].correct,
-                    onChanged: _busy
-                        ? null
-                        : (v) =>
-                              setState(() => q.choix[j].correct = v ?? false),
-                  ),
-                  Expanded(
-                    child: TextFormField(
-                      controller: q.choix[j].texte,
-                      decoration: InputDecoration(
-                        labelText: 'Choix ${j + 1}',
-                        isDense: true,
+              Padding(
+                padding: const EdgeInsets.only(bottom: Esp.m),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: IconButton(
+                        tooltip: 'Bonne réponse',
+                        icon: Icon(
+                          q.choix[j].correct
+                              ? Icons.radio_button_checked
+                              : Icons.radio_button_unchecked,
+                          color: q.choix[j].correct
+                              ? couleurSucces(context)
+                              : null,
+                        ),
+                        onPressed: _busy
+                            ? null
+                            : () => setState(() {
+                                for (var k = 0; k < q.choix.length; k++) {
+                                  q.choix[k].correct = (k == j);
+                                }
+                              }),
                       ),
-                      validator: (v) => (v == null || v.trim().isEmpty)
-                          ? 'Texte obligatoire'
-                          : null,
                     ),
-                  ),
-                  if (q.choix.length > 2)
-                    IconButton(
-                      tooltip: 'Retirer ce choix',
-                      icon: const Icon(Icons.close),
-                      onPressed: _busy
-                          ? null
-                          : () => setState(() => q.choix.removeAt(j).dispose()),
+                    Expanded(
+                      child: TextFormField(
+                        controller: q.choix[j].texte,
+                        minLines: 1,
+                        maxLines: 4,
+                        textCapitalization: TextCapitalization.sentences,
+                        decoration: InputDecoration(
+                          labelText: 'Choix ${lettreChoix(j)}',
+                        ),
+                        validator: (v) => (v == null || v.trim().isEmpty)
+                            ? 'Texte obligatoire'
+                            : null,
+                      ),
                     ),
-                ],
+                    if (q.choix.length > 2)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: IconButton(
+                          tooltip: 'Retirer ce choix',
+                          icon: const Icon(Icons.close),
+                          onPressed: _busy
+                              ? null
+                              : () => setState(
+                                  () => q.choix.removeAt(j).dispose(),
+                                ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             TextButton.icon(
               onPressed: _busy

@@ -4,6 +4,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../shared/ui/ui.dart';
 import '../../../shared/widgets/async_body.dart';
 import '../data/admin_stats_repository.dart';
 
@@ -27,39 +28,53 @@ class _StatistiquesAdminTabState extends ConsumerState<StatistiquesAdminTab> {
   Widget build(BuildContext context) {
     final stats = ref.watch(statsAdminProvider(_periode));
 
-    return RefreshIndicator(
-      onRefresh: () async => ref.refresh(statsAdminProvider(_periode).future),
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16),
-        children: [
-          SegmentedButton<int>(
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(value: 7, label: Text('7 j')),
-              ButtonSegment(value: 30, label: Text('30 j')),
-              ButtonSegment(value: 90, label: Text('90 j')),
-              ButtonSegment(value: 0, label: Text('Tout')),
-            ],
-            selected: {_jours},
-            onSelectionChanged: (s) => setState(() => _jours = s.first),
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            // AsyncBody gère chargement / erreur ; la liste reste défilable
-            child: AsyncBody<StatsAdmin>(
-              value: stats,
-              onRetry: () => ref.invalidate(statsAdminProvider(_periode)),
-              data: (s) => _contenu(context, s),
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: RefreshIndicator(
+          onRefresh: () async =>
+              ref.refresh(statsAdminProvider(_periode).future),
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(
+              Esp.page,
+              Esp.l,
+              Esp.page,
+              Esp.xl,
             ),
+            children: [
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<int>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: 7, label: Text('7 j')),
+                    ButtonSegment(value: 30, label: Text('30 j')),
+                    ButtonSegment(value: 90, label: Text('90 j')),
+                    ButtonSegment(value: 0, label: Text('Tout')),
+                  ],
+                  selected: {_jours},
+                  onSelectionChanged: (s) => setState(() => _jours = s.first),
+                ),
+              ),
+              const SizedBox(height: Esp.l),
+              // AsyncBody gère chargement / erreur ; la liste reste défilable.
+              AsyncBody<StatsAdmin>(
+                value: stats,
+                onRetry: () => ref.invalidate(statsAdminProvider(_periode)),
+                data: (s) => _contenu(context, s),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 
   Widget _contenu(BuildContext context, StatsAdmin s) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final avecPeriode = _jours != 0;
 
     return Column(
@@ -69,9 +84,9 @@ class _StatistiquesAdminTabState extends ConsumerState<StatistiquesAdminTab> {
           crossAxisCount: 2,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
-          childAspectRatio: 1.35,
+          mainAxisSpacing: Esp.m,
+          crossAxisSpacing: Esp.m,
+          childAspectRatio: 1.3,
           children: [
             _Carte(
               icone: Icons.people_outline,
@@ -106,46 +121,50 @@ class _StatistiquesAdminTabState extends ConsumerState<StatistiquesAdminTab> {
             ),
           ],
         ),
-        const SizedBox(height: 24),
-        Text('Activité', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 4),
-        Text(
-          s.parMois ? 'Par mois' : 'Par jour',
-          style: theme.textTheme.bodySmall,
-        ),
-        const SizedBox(height: 12),
-        SizedBox(height: 220, child: _courbe(context, s)),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 16,
-          children: [
-            _Legende(couleur: theme.colorScheme.primary, texte: 'Inscriptions'),
-            _Legende(
-              couleur: theme.colorScheme.tertiary,
-              texte: 'Nouveaux comptes',
+        const SizedBox(height: Esp.m),
+        CarteSection(
+          titre: 'Activité',
+          icone: Icons.show_chart,
+          enfants: [
+            Text(
+              s.parMois ? 'Par mois' : 'Par jour',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: cs.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: Esp.m),
+            SizedBox(height: 220, child: _courbe(context, s)),
+            const SizedBox(height: Esp.m),
+            Wrap(
+              spacing: Esp.l,
+              runSpacing: Esp.s,
+              children: [
+                _Legende(couleur: cs.primary, texte: 'Inscriptions'),
+                _Legende(couleur: cs.tertiary, texte: 'Nouveaux comptes'),
+              ],
             ),
           ],
         ),
-        const SizedBox(height: 24),
-        Text('Utilisateurs par rôle', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 12),
-        _camembert(context, s),
-        const SizedBox(height: 24),
-        Text(
-          'Formations les plus suivies ($_libelle)',
-          style: theme.textTheme.titleMedium,
+        CarteSection(
+          titre: 'Utilisateurs par rôle',
+          icone: Icons.pie_chart_outline,
+          enfants: [_camembert(context, s)],
         ),
-        const SizedBox(height: 12),
-        if (s.top.isEmpty)
-          const Text('Aucune inscription sur cette période.')
-        else
-          for (final t in s.top) _LigneTop(t: t, max: s.top.first.inscrits),
+        CarteSection(
+          titre: 'Formations les plus suivies ($_libelle)',
+          icone: Icons.leaderboard_outlined,
+          vide: 'Aucune inscription sur cette période.',
+          enfants: [
+            for (final t in s.top) _LigneTop(t: t, max: s.top.first.inscrits),
+          ],
+        ),
       ],
     );
   }
 
   Widget _courbe(BuildContext context, StatsAdmin s) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final n = s.serie.length;
     if (n == 0) return const Center(child: Text('Pas de données'));
 
@@ -176,7 +195,11 @@ class _StatistiquesAdminTabState extends ConsumerState<StatistiquesAdminTab> {
         minY: 0,
         maxY: maxY,
         borderData: FlBorderData(show: false),
-        gridData: const FlGridData(drawVerticalLine: false),
+        gridData: FlGridData(
+          drawVerticalLine: false,
+          getDrawingHorizontalLine: (_) =>
+              FlLine(color: cs.outlineVariant, strokeWidth: 1),
+        ),
         titlesData: FlTitlesData(
           topTitles: const AxisTitles(
             sideTitles: SideTitles(showTitles: false),
@@ -219,8 +242,8 @@ class _StatistiquesAdminTabState extends ConsumerState<StatistiquesAdminTab> {
           ),
         ),
         lineBarsData: [
-          ligne(theme.colorScheme.primary, (p) => p.inscriptions),
-          ligne(theme.colorScheme.tertiary, (p) => p.comptes),
+          ligne(cs.primary, (p) => p.inscriptions),
+          ligne(cs.tertiary, (p) => p.comptes),
         ],
       ),
     );
@@ -228,10 +251,11 @@ class _StatistiquesAdminTabState extends ConsumerState<StatistiquesAdminTab> {
 
   Widget _camembert(BuildContext context, StatsAdmin s) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final donnees = [
-      ('Apprenants', s.apprenants, theme.colorScheme.primary),
-      ('Formateurs', s.formateurs, theme.colorScheme.tertiary),
-      ('Administrateurs', s.admins, theme.colorScheme.secondary),
+      ('Apprenants', s.apprenants, cs.primary),
+      ('Formateurs', s.formateurs, cs.tertiary),
+      ('Administrateurs', s.admins, cs.secondary),
     ];
     final visibles = donnees.where((d) => d.$2 > 0).toList();
     if (visibles.isEmpty) return const Text('Aucun utilisateur.');
@@ -239,21 +263,26 @@ class _StatistiquesAdminTabState extends ConsumerState<StatistiquesAdminTab> {
     return Row(
       children: [
         SizedBox(
-          width: 150,
-          height: 150,
+          width: 140,
+          height: 140,
           child: PieChart(
             PieChartData(
               sectionsSpace: 2,
-              centerSpaceRadius: 28,
+              centerSpaceRadius: 26,
               sections: [
                 for (final d in visibles)
                   PieChartSectionData(
                     value: d.$2.toDouble(),
                     color: d.$3,
-                    radius: 40,
+                    radius: 38,
                     title: '${d.$2}',
-                    titleStyle: const TextStyle(
-                      color: Colors.white,
+                    titleStyle: TextStyle(
+                      // texte lisible sur la couleur de la part, clair ou sombre
+                      color:
+                          ThemeData.estimateBrightnessForColor(d.$3) ==
+                              Brightness.dark
+                          ? Colors.white
+                          : Colors.black87,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -261,14 +290,14 @@ class _StatistiquesAdminTabState extends ConsumerState<StatistiquesAdminTab> {
             ),
           ),
         ),
-        const SizedBox(width: 16),
+        const SizedBox(width: Esp.l),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               for (final d in donnees)
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  padding: const EdgeInsets.symmetric(vertical: Esp.xs),
                   child: _Legende(couleur: d.$3, texte: '${d.$1} : ${d.$2}'),
                 ),
             ],
@@ -295,17 +324,18 @@ class _Carte extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(Esp.m),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Icon(icone, size: 20, color: theme.colorScheme.primary),
-                const SizedBox(width: 6),
+                Icon(icone, size: 20, color: cs.primary),
+                const SizedBox(width: Esp.s - 2),
                 Expanded(
                   child: Text(
                     titre,
@@ -317,12 +347,19 @@ class _Carte extends StatelessWidget {
               ],
             ),
             const Spacer(),
-            Text(valeur, style: theme.textTheme.headlineMedium),
+            Text(
+              valeur,
+              style: theme.textTheme.headlineMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
             Text(
               detail,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: cs.onSurfaceVariant,
+              ),
             ),
           ],
         ),
@@ -347,8 +384,10 @@ class _Legende extends StatelessWidget {
           height: 12,
           decoration: BoxDecoration(color: couleur, shape: BoxShape.circle),
         ),
-        const SizedBox(width: 6),
-        Text(texte),
+        const SizedBox(width: Esp.s - 2),
+        Flexible(
+          child: Text(texte, style: Theme.of(context).textTheme.bodyMedium),
+        ),
       ],
     );
   }
@@ -363,7 +402,7 @@ class _LigneTop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: Esp.m),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -376,14 +415,13 @@ class _LigneTop extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              Text('${t.inscrits}'),
+              const SizedBox(width: Esp.s),
+              Pastille('${t.inscrits}', ton: Ton.info),
             ],
           ),
-          const SizedBox(height: 4),
-          LinearProgressIndicator(
-            value: max == 0 ? 0 : t.inscrits / max,
-            minHeight: 8,
-            borderRadius: BorderRadius.circular(4),
+          const SizedBox(height: Esp.s),
+          BarreProgression(
+            pourcentage: max == 0 ? 0 : (100 * t.inscrits / max).round(),
           ),
         ],
       ),

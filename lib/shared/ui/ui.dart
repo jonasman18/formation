@@ -14,10 +14,13 @@ class Esp {
   static const double m = 12;
   static const double l = 16;
   static const double xl = 24;
+
+  /// Marge gauche/droite des pages (bord de l'écran → cartes).
   static const double page = 10;
 }
 
-/// Fond en dégradé identique à celui de la page de connexion.
+/// Fond uni des pages (couleur de surface du thème).
+/// Le nom est conservé pour ne rien changer dans les pages.
 class FondDegrade extends StatelessWidget {
   const FondDegrade({super.key, required this.child});
 
@@ -25,23 +28,13 @@ class FondDegrade extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.alphaBlend(cs.primary.withAlpha(38), cs.surface),
-            cs.surface,
-            Color.alphaBlend(cs.tertiary.withAlpha(26), cs.surface),
-          ],
-        ),
-      ),
+    return ColoredBox(
+      color: Theme.of(context).colorScheme.surface,
       child: child,
     );
   }
 }
+
 /// Contenu défilant centré, construit paresseusement (seuls les éléments
 /// visibles sont construits).
 Widget _corps({
@@ -89,7 +82,7 @@ class PageStandard extends StatelessWidget {
   final Future<void> Function()? onRefresh;
   final double largeurMax;
 
-    @override
+  @override
   Widget build(BuildContext context) {
     return FondDegrade(
       child: Scaffold(
@@ -134,7 +127,7 @@ class PageAsync<T> extends StatelessWidget {
   final Future<void> Function()? onRefresh;
   final double largeurMax;
 
-   @override
+  @override
   Widget build(BuildContext context) {
     return FondDegrade(
       child: Scaffold(
@@ -145,7 +138,12 @@ class PageAsync<T> extends StatelessWidget {
           children: [
             if (haut != null)
               Padding(
-                padding: const EdgeInsets.fromLTRB(Esp.page, Esp.m, Esp.page, 0),
+                padding: const EdgeInsets.fromLTRB(
+                  Esp.page,
+                  Esp.m,
+                  Esp.page,
+                  0,
+                ),
                 child: haut,
               ),
             Expanded(
@@ -207,7 +205,7 @@ class CarteSection extends StatelessWidget {
                   ?action,
                 ],
               ),
-              const SizedBox(height: Esp.s),
+              const SizedBox(height: Esp.m),
             ],
             if (enfants.isEmpty && vide != null)
               Text(
@@ -225,15 +223,21 @@ class CarteSection extends StatelessWidget {
   }
 }
 
-/// Carte cliquable (liste de formations, etc.).
+/// Carte cliquable, avec une icône ronde optionnelle à gauche.
 class CarteTap extends StatelessWidget {
-  const CarteTap({super.key, required this.enfants, this.onTap});
+  const CarteTap({super.key, required this.enfants, this.onTap, this.icone});
 
   final List<Widget> enfants;
   final VoidCallback? onTap;
+  final IconData? icone;
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final contenu = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: enfants,
+    );
     return Card(
       margin: const EdgeInsets.only(bottom: Esp.m),
       clipBehavior: Clip.antiAlias,
@@ -241,10 +245,20 @@ class CarteTap extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(Esp.l),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: enfants,
-          ),
+          child: icone == null
+              ? contenu
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    CircleAvatar(
+                      radius: 24,
+                      backgroundColor: cs.primaryContainer,
+                      child: Icon(icone, color: cs.onPrimaryContainer),
+                    ),
+                    const SizedBox(width: Esp.m),
+                    Expanded(child: contenu),
+                  ],
+                ),
         ),
       ),
     );
@@ -454,8 +468,20 @@ String normaliser(String s) {
   return b.toString();
 }
 
-/// Champ de recherche avec bouton « effacer » et délai de 250 ms
-/// (évite de refiltrer la liste à chaque lettre).
+/// Icône associée à une catégorie (par mots-clés du nom).
+IconData iconeCategorie(String? nom) {
+  final n = normaliser(nom ?? '');
+  if (n.contains('mobile')) return Icons.smartphone_outlined;
+  if (n.contains('model')) return Icons.account_tree_outlined;
+  if (n.contains('reseau') || n.contains('telecom')) {
+    return Icons.phone_in_talk_outlined;
+  }
+  if (n.contains('web')) return Icons.language;
+  return Icons.school_outlined;
+}
+
+/// Champ de recherche blanc, arrondi, avec bouton « effacer » et délai de
+/// 250 ms (évite de refiltrer la liste à chaque lettre).
 class BarreRecherche extends StatefulWidget {
   const BarreRecherche({
     super.key,
@@ -489,6 +515,17 @@ class _BarreRechercheState extends State<BarreRecherche> {
     super.dispose();
   }
 
+  OutlineInputBorder _pilule(BuildContext context, {bool focus = false}) {
+    final cs = Theme.of(context).colorScheme;
+    return OutlineInputBorder(
+      borderRadius: BorderRadius.circular(28),
+      borderSide: BorderSide(
+        color: focus ? cs.primary : cs.outlineVariant,
+        width: focus ? 2 : 1,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<TextEditingValue>(
@@ -501,6 +538,11 @@ class _BarreRechercheState extends State<BarreRecherche> {
           hintText: widget.hint,
           prefixIcon: const Icon(Icons.search),
           isDense: true,
+          filled: true,
+          fillColor: Theme.of(context).colorScheme.surfaceContainerLowest,
+          border: _pilule(context),
+          enabledBorder: _pilule(context),
+          focusedBorder: _pilule(context, focus: true),
           suffixIcon: v.text.isEmpty
               ? null
               : IconButton(
@@ -550,3 +592,18 @@ class BoutonChargement extends StatelessWidget {
     );
   }
 }
+/// Vert « succès » assorti au thème (coches, icônes de réussite).
+Color couleurSucces(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+        ? const Color(0xFF6FCF97)
+        : const Color(0xFF2E7D55);
+
+/// « Nom Prénom » (nom d'abord).
+String nomPrenom(String? nom, String? prenom, [String repli = '']) {
+  final s = [nom, prenom]
+      .whereType<String>()
+      .map((e) => e.trim())
+      .where((e) => e.isNotEmpty)
+      .join(' ');
+  return s.isEmpty ? repli : s;
+}      

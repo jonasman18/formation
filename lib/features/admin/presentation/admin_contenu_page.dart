@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../shared/widgets/async_body.dart';
+import '../../../shared/ui/ui.dart';
 import '../../cours/domain/cours.dart';
 import '../../cours/presentation/cours_providers.dart';
 import '../../cours/presentation/ouvrir_ressource.dart';
@@ -13,34 +13,59 @@ class AdminContenuPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Contenu de la formation')),
-      body: AsyncBody<List<Module>>(
-        value: ref.watch(modulesProvider(formationId)),
-        onRetry: () => ref.invalidate(modulesProvider(formationId)),
-        data: (modules) {
-          if (modules.isEmpty) {
-            return const Center(child: Text('Cette formation n\'a pas encore de module.'));
-          }
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              for (final m in modules)
-                Card(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  child: ExpansionTile(
-                    initiallyExpanded: modules.length == 1,
-                    title: Text(m.titre),
-                    children: [
-                      if (m.lecons.isEmpty)
-                        const ListTile(title: Text('Aucune leçon')),
-                      for (final l in m.lecons) _LeconAdmin(lecon: l),
-                    ],
-                  ),
-                ),
-            ],
-          );
-        },
+    return PageAsync<List<Module>>(
+      titre: 'Contenu de la formation',
+      value: ref.watch(modulesProvider(formationId)),
+      onRetry: () => ref.invalidate(modulesProvider(formationId)),
+      onRefresh: () async {
+        ref.invalidate(modulesProvider(formationId));
+        await ref.read(modulesProvider(formationId).future);
+      },
+      enfants: (modules) {
+        if (modules.isEmpty) {
+          return [
+            const SizedBox(height: 80),
+            const EtatVide(
+              icone: Icons.menu_book_outlined,
+              message: 'Cette formation n\'a pas encore de module.',
+            ),
+          ];
+        }
+        return [
+          for (final m in modules)
+            _CarteModule(module: m, ouvert: modules.length == 1),
+        ];
+      },
+    );
+  }
+}
+
+/// Un module : titre, compteur de leçons, puis ses leçons.
+class _CarteModule extends StatelessWidget {
+  const _CarteModule({required this.module, required this.ouvert});
+
+  final Module module;
+  final bool ouvert;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final nb = module.lecons.length;
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: Esp.m),
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        initiallyExpanded: ouvert,
+        shape: const Border(),
+        collapsedShape: const Border(),
+        title: Text(module.titre, style: theme.textTheme.titleMedium),
+        subtitle: Text('$nb leçon(s)'),
+        children: [
+          if (module.lecons.isEmpty)
+            const ListTile(dense: true, title: Text('Aucune leçon')),
+          for (final l in module.lecons) _LeconAdmin(lecon: l),
+        ],
       ),
     );
   }
@@ -54,17 +79,23 @@ class _LeconAdmin extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final nbVideos = lecon.ressources.where((r) => r.type == TypeLecon.video).length;
+    final cs = theme.colorScheme;
+    final nbVideos = lecon.ressources
+        .where((r) => r.type == TypeLecon.video)
+        .length;
     final nbPdfs = lecon.ressources.length - nbVideos;
 
     return ExpansionTile(
+      shape: const Border(),
+      collapsedShape: const Border(),
+      leading: Icon(Icons.article_outlined, color: cs.primary),
       title: Text(lecon.titre),
       subtitle: Text('$nbVideos vidéo(s) · $nbPdfs PDF'),
-      childrenPadding: const EdgeInsets.only(bottom: 8),
+      childrenPadding: const EdgeInsets.only(bottom: Esp.s),
       children: [
         if (lecon.aTexte)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            padding: const EdgeInsets.fromLTRB(Esp.l, 0, Esp.l, Esp.s),
             child: Align(
               alignment: Alignment.centerLeft,
               child: Text(lecon.contenu!, style: theme.textTheme.bodyMedium),
@@ -77,11 +108,11 @@ class _LeconAdmin extends StatelessWidget {
               r.type == TypeLecon.video
                   ? Icons.play_circle_outline
                   : Icons.picture_as_pdf_outlined,
+              color: cs.primary,
             ),
             title: Text(r.nom, maxLines: 2, overflow: TextOverflow.ellipsis),
-            subtitle: Text(
-              r.type == TypeLecon.video ? 'Vidéo' : 'PDF',
-            ),
+            subtitle: Text(r.type == TypeLecon.video ? 'Vidéo' : 'PDF'),
+            trailing: const Icon(Icons.chevron_right),
             onTap: () => ouvrirRessource(context, r),
           ),
         if (!lecon.aTexte && lecon.ressources.isEmpty)

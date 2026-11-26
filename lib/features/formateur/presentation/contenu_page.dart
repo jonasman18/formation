@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../shared/ui/ui.dart';
 import '../../../shared/utils/errors.dart';
-import '../../../shared/widgets/async_body.dart';
 import '../../cours/domain/cours.dart';
 import '../../cours/presentation/cours_providers.dart';
 import 'formateur_providers.dart';
@@ -26,8 +26,9 @@ class ContenuPage extends ConsumerWidget {
       ref.invalidate(modulesProvider(formationId));
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(humanError(e))));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(humanError(e))));
       }
     }
   }
@@ -126,10 +127,18 @@ class ContenuPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final modules = ref.watch(modulesProvider(formationId));
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final base = '/formateur/formation/$formationId/contenu';
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Contenu de la formation')),
-      floatingActionButton: modules.asData == null
+    return PageAsync<List<Module>>(
+      titre: 'Contenu de la formation',
+      value: modules,
+      onRetry: () => ref.invalidate(modulesProvider(formationId)),
+      onRefresh: () async {
+        ref.invalidate(modulesProvider(formationId));
+        await ref.read(modulesProvider(formationId).future);
+      },
+      fab: modules.asData == null
           ? null
           : FloatingActionButton.extended(
               onPressed: () =>
@@ -137,129 +146,110 @@ class ContenuPage extends ConsumerWidget {
               icon: const Icon(Icons.add),
               label: const Text('Nouveau module'),
             ),
-      body: AsyncBody<List<Module>>(
-        value: modules,
-        onRetry: () => ref.invalidate(modulesProvider(formationId)),
-        data: (items) {
-          if (items.isEmpty) {
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
+      enfants: (items) {
+        if (items.isEmpty) {
+          return [
+            const SizedBox(height: 80),
+            const EtatVide(
+              icone: Icons.library_books_outlined,
+              message:
                   'Aucun module. Commencez par en créer un avec le bouton ci-dessous.',
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            );
-          }
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-            children: [
-              for (final m in items)
-                Card(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      ListTile(
-                        title: Text(
-                          m.titre,
-                          style: theme.textTheme.titleMedium,
+            ),
+          ];
+        }
+        return [
+          for (final m in items)
+            Card(
+              margin: const EdgeInsets.only(bottom: Esp.m),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ListTile(
+                    title: Text(m.titre, style: theme.textTheme.titleMedium),
+                    trailing: PopupMenuButton<String>(
+                      tooltip: 'Actions',
+                      onSelected: (v) {
+                        if (v == 'renommer') _renommer(context, ref, m);
+                        if (v == 'supprimer') {
+                          _supprimerModule(context, ref, m);
+                        }
+                      },
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(
+                          value: 'renommer',
+                          child: Text('Renommer'),
                         ),
-                        trailing: PopupMenuButton<String>(
-                          onSelected: (v) {
-                            if (v == 'renommer') _renommer(context, ref, m);
-                            if (v == 'supprimer') {
-                              _supprimerModule(context, ref, m);
-                            }
-                          },
-                          itemBuilder: (_) => const [
-                            PopupMenuItem(
-                              value: 'renommer',
-                              child: Text('Renommer'),
-                            ),
-                            PopupMenuItem(
-                              value: 'supprimer',
-                              child: Text('Supprimer'),
-                            ),
-                          ],
-                        ),
-                      ),
-                      for (final l in m.lecons)
-                        ListTile(
-                          dense: true,
-                          leading: Icon(_icone(l)),
-                          title: Text(l.titre),
-                          subtitle: Text(_resume(l)),
-                          trailing: const Icon(Icons.edit_outlined, size: 18),
-                          onTap: () => context.push(
-                            '/formateur/formation/$formationId/contenu'
-                            '/module/${m.id}/lecon/${l.id}',
+                        PopupMenuItem(
+                          value: 'supprimer',
+                          child: Text(
+                            'Supprimer',
+                            style: TextStyle(color: cs.error),
                           ),
                         ),
-                      for (final q in m.quizzes)
-                        ListTile(
-                          dense: true,
-                          leading: const Icon(Icons.quiz_outlined),
-                          title: Text(q.titre),
-                          subtitle: const Text('Quiz'),
-                          trailing: const Icon(Icons.edit_outlined, size: 18),
-                          onTap: () => context.push(
-                            '/formateur/formation/$formationId/contenu'
-                            '/module/${m.id}/quiz/${q.id}',
-                          ),
-                        ),
-                      for (final x in m.exercices)
-                        ListTile(
-                          dense: true,
-                          leading: const Icon(Icons.edit_note),
-                          title: Text(x.titre),
-                          subtitle: const Text('Exercice'),
-                          trailing: const Icon(Icons.edit_outlined, size: 18),
-                          onTap: () => context.push(
-                            '/formateur/formation/$formationId/contenu'
-                            '/module/${m.id}/exercice/${x.id}',
-                          ),
-                        ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                        child: Wrap(
-                          spacing: 4,
-                          children: [
-                            TextButton.icon(
-                              onPressed: () => context.push(
-                                '/formateur/formation/$formationId/contenu'
-                                '/module/${m.id}/lecon/nouvelle',
-                              ),
-                              icon: const Icon(Icons.add),
-                              label: const Text('Leçon'),
-                            ),
-                            TextButton.icon(
-                              onPressed: () => context.push(
-                                '/formateur/formation/$formationId/contenu'
-                                '/module/${m.id}/quiz/nouveau',
-                              ),
-                              icon: const Icon(Icons.quiz_outlined),
-                              label: const Text('Quiz'),
-                            ),
-                            TextButton.icon(
-                              onPressed: () => context.push(
-                                '/formateur/formation/$formationId/contenu'
-                                '/module/${m.id}/exercice/nouveau',
-                              ),
-                              icon: const Icon(Icons.edit_note),
-                              label: const Text('Exercice'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-            ],
-          );
-        },
-      ),
+                  for (final l in m.lecons)
+                    ListTile(
+                      leading: Icon(_icone(l), color: cs.primary),
+                      title: Text(l.titre),
+                      subtitle: Text(_resume(l)),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () =>
+                          context.push('$base/module/${m.id}/lecon/${l.id}'),
+                    ),
+                  for (final q in m.quizzes)
+                    ListTile(
+                      leading: Icon(Icons.quiz_outlined, color: cs.primary),
+                      title: Text(q.titre),
+                      subtitle: const Text('Quiz'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () =>
+                          context.push('$base/module/${m.id}/quiz/${q.id}'),
+                    ),
+                  for (final x in m.exercices)
+                    ListTile(
+                      leading: Icon(Icons.edit_note, color: cs.primary),
+                      title: Text(x.titre),
+                      subtitle: const Text('Exercice'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () =>
+                          context.push('$base/module/${m.id}/exercice/${x.id}'),
+                    ),
+                  Divider(height: 1, color: cs.outlineVariant),
+                  Padding(
+                    padding: const EdgeInsets.all(Esp.s),
+                    child: Wrap(
+                      spacing: Esp.xs,
+                      children: [
+                        TextButton.icon(
+                          onPressed: () =>
+                              context.push('$base/module/${m.id}/lecon/nouvelle'),
+                          icon: const Icon(Icons.add),
+                          label: const Text('Leçon'),
+                        ),
+                        TextButton.icon(
+                          onPressed: () =>
+                              context.push('$base/module/${m.id}/quiz/nouveau'),
+                          icon: const Icon(Icons.quiz_outlined),
+                          label: const Text('Quiz'),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => context.push(
+                            '$base/module/${m.id}/exercice/nouveau',
+                          ),
+                          icon: const Icon(Icons.edit_note),
+                          label: const Text('Exercice'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ];
+      },
     );
   }
 }

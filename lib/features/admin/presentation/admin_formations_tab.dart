@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../shared/ui/ui.dart';
 import '../../../shared/utils/errors.dart';
 import '../../../shared/widgets/async_body.dart';
 import '../domain/admin_models.dart';
@@ -28,13 +29,7 @@ class FormationsAdminTab extends ConsumerWidget {
         .where((u) => u.role == 'formateur')
         .toList();
     if (formateurs.isEmpty) {
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Aucun formateur.',
-          ),
-        ),
-      );
+      messenger.showSnackBar(const SnackBar(content: Text('Aucun formateur.')));
       return;
     }
 
@@ -78,70 +73,130 @@ class FormationsAdminTab extends ConsumerWidget {
     }
   }
 
+  Ton _tonStatut(String libelle) {
+    final n = normaliser(libelle);
+    if (n.contains('publi')) return Ton.succes;
+    if (n.contains('archiv')) return Ton.alerte;
+    return Ton.neutre;
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final liste = ref.watch(formationsAdminProvider);
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
 
-    return AsyncBody<List<FormationAdmin>>(
-      value: liste,
-      onRetry: () => ref.invalidate(formationsAdminProvider),
-      data: (items) {
-        if (items.isEmpty) {
-          return const Center(child: Text('Aucune formation.'));
-        }
-        return RefreshIndicator(
-          onRefresh: () async {
-            ref.invalidate(formationsAdminProvider);
-            await ref.read(formationsAdminProvider.future);
-          },
-          child: ListView.separated(
-            itemCount: items.length,
-            separatorBuilder: (_, _) => const Divider(height: 1),
-            itemBuilder: (_, i) {
-              final f = items[i];
-              return ListTile(
-                leading: const Icon(Icons.school_outlined),
-                title: Text(
-                  f.titre,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(
-                  'Responsable : ${f.formateurNom.isEmpty ? '—' : f.formateurNom}'
-                  '\n${f.libelleStatut} · ${f.nbInscrits} inscrit(s)',
-                ),
-                isThreeLine: true,
-                onTap: () => context.push('/formateur/formation/${f.id}'),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      tooltip: 'Voir le contenu',
-                      icon: const Icon(Icons.visibility_outlined),
-                      onPressed: () =>
-                          context.push('/admin/formation/${f.id}/contenu'),
-                    ),
-                    PopupMenuButton<String>(
-                      tooltip: 'Actions',
-                      onSelected: (v) {
-                        if (v == 'responsable') {
-                          _changerResponsable(context, ref, f);
-                        }
-                      },
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(
-                          value: 'responsable',
-                          child: Text('Changer le responsable'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: AsyncBody<List<FormationAdmin>>(
+          value: liste,
+          onRetry: () => ref.invalidate(formationsAdminProvider),
+          data: (items) {
+            if (items.isEmpty) {
+              return const EtatVide(
+                icone: Icons.school_outlined,
+                message: 'Aucune formation.',
               );
-            },
-          ),
-        );
-      },
+            }
+            return RefreshIndicator(
+              onRefresh: () async {
+                ref.invalidate(formationsAdminProvider);
+                await ref.read(formationsAdminProvider.future);
+              },
+              child: ListView.builder(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(
+                  Esp.page,
+                  Esp.l,
+                  Esp.page,
+                  Esp.xl,
+                ),
+                itemCount: items.length,
+                itemBuilder: (_, i) {
+                  final f = items[i];
+                  return Card(
+                    margin: const EdgeInsets.only(bottom: Esp.m),
+                    clipBehavior: Clip.antiAlias,
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.fromLTRB(
+                        Esp.l,
+                        Esp.s,
+                        Esp.s,
+                        Esp.s,
+                      ),
+                      onTap: () => context.push('/formateur/formation/${f.id}'),
+                      leading: CircleAvatar(
+                        backgroundColor: cs.primaryContainer,
+                        foregroundColor: cs.onPrimaryContainer,
+                        child: const Icon(Icons.school_outlined),
+                      ),
+                      title: Text(
+                        f.titre,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      subtitle: Padding(
+                        padding: const EdgeInsets.only(top: Esp.xs),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Responsable : '
+                              '${f.formateurNom.isEmpty ? '—' : f.formateurNom}',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(height: Esp.s),
+                            Wrap(
+                              spacing: Esp.s,
+                              runSpacing: Esp.xs,
+                              children: [
+                                Pastille(
+                                  f.libelleStatut,
+                                  ton: _tonStatut(f.libelleStatut),
+                                ),
+                                Pastille(
+                                  '${f.nbInscrits} inscrit(s)',
+                                  icone: Icons.people_outline,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      trailing: PopupMenuButton<String>(
+                        tooltip: 'Actions',
+                        onSelected: (v) {
+                          if (v == 'contenu') {
+                            context.push('/admin/formation/${f.id}/contenu');
+                          }
+                          if (v == 'responsable') {
+                            _changerResponsable(context, ref, f);
+                          }
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(
+                            value: 'contenu',
+                            child: Text('Voir le contenu'),
+                          ),
+                          PopupMenuItem(
+                            value: 'responsable',
+                            child: Text('Changer le responsable'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 }

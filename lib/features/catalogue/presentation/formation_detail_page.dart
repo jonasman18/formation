@@ -3,8 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/supabase/supabase_providers.dart';
+import '../../../shared/ui/ui.dart';
 import '../../../shared/utils/errors.dart';
-import '../../../shared/widgets/async_body.dart';
 import '../../auth/presentation/auth_providers.dart';
 import '../../inscriptions/presentation/demande_inscription.dart';
 import '../../inscriptions/presentation/inscriptions_providers.dart';
@@ -77,7 +77,7 @@ class _FormationDetailPageState extends ConsumerState<FormationDetailPage> {
   }
 
   /// Bloc d'action pour un formateur ou un administrateur.
-  Widget _blocPersonnel(String id) {
+  Widget _blocPersonnel(WidgetRef ref, String id) {
     final peutGerer = ref.watch(peutGererProvider(id)).asData?.value ?? false;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -85,16 +85,18 @@ class _FormationDetailPageState extends ConsumerState<FormationDetailPage> {
         Text(
           'Vous êtes connecté en tant que formateur ou administrateur : '
           'l’inscription est réservée aux apprenants.',
-          style: Theme.of(context).textTheme.bodySmall,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: Esp.m),
         FilledButton.icon(
           onPressed: () => context.go('/catalogue/formation/$id/cours'),
           icon: const Icon(Icons.visibility_outlined),
           label: const Text('Voir le contenu'),
         ),
         if (peutGerer) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: Esp.s),
           OutlinedButton.icon(
             onPressed: () => context.go('/formateur/formation/$id'),
             icon: const Icon(Icons.edit_outlined),
@@ -105,7 +107,7 @@ class _FormationDetailPageState extends ConsumerState<FormationDetailPage> {
     );
   }
 
-  Widget _blocApprenant(String id) {
+  Widget _blocApprenant(WidgetRef ref, String id) {
     final inscrit = ref.watch(inscritProvider(id));
     final acces = ref.watch(accesFormationProvider(id));
     return inscrit.when(
@@ -113,10 +115,13 @@ class _FormationDetailPageState extends ConsumerState<FormationDetailPage> {
       error: (e, _) => Text(humanError(e)),
       data: (dejaInscrit) {
         if (dejaInscrit) {
-          return FilledButton.icon(
-            onPressed: () => context.go('/catalogue/formation/$id/cours'),
-            icon: const Icon(Icons.play_arrow),
-            label: const Text('Accéder au cours'),
+          return SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: () => context.go('/catalogue/formation/$id/cours'),
+              icon: const Icon(Icons.play_arrow),
+              label: const Text('Accéder au cours'),
+            ),
           );
         }
         return acces.when(
@@ -124,9 +129,12 @@ class _FormationDetailPageState extends ConsumerState<FormationDetailPage> {
           error: (e, _) => Text(humanError(e)),
           data: (mode) => mode == 'sur_demande'
               ? DemandeInscription(formationId: id)
-              : FilledButton(
-                  onPressed: _busy ? null : _sInscrire,
-                  child: const Text('S’inscrire à cette formation'),
+              : SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: _busy ? null : _sInscrire,
+                    child: const Text('S’inscrire à cette formation'),
+                  ),
                 ),
         );
       },
@@ -136,44 +144,57 @@ class _FormationDetailPageState extends ConsumerState<FormationDetailPage> {
   @override
   Widget build(BuildContext context) {
     final id = widget.formationId;
-    final formation = ref.watch(formationProvider(id));
-    final personnel = ref.watch(estPersonnelProvider);
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Formation')),
-      body: AsyncBody<Formation>(
-        value: formation,
-        onRetry: () => ref.invalidate(formationProvider(id)),
-        data: (f) => RefreshIndicator(
-          onRefresh: _rafraichir,
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Text(f.titre, style: theme.textTheme.headlineSmall),
-              if (f.categorie != null) ...[
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Chip(
-                    label: Text(f.categorie!),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 12),
-              Text(f.description ?? 'Aucune description.'),
-              const SizedBox(height: 24),
-              personnel.when(
+    return PageAsync<Formation>(
+      titre: 'Formation',
+      value: ref.watch(formationProvider(id)),
+      onRetry: () => ref.invalidate(formationProvider(id)),
+      onRefresh: _rafraichir,
+      enfants: (f) => [
+        Row(
+          children: [
+            CircleAvatar(
+              radius: 28,
+              backgroundColor: cs.primaryContainer,
+              child: Icon(
+                iconeCategorie(f.categorie),
+                color: cs.onPrimaryContainer,
+              ),
+            ),
+            const SizedBox(width: Esp.m),
+            Expanded(
+              child: Text(f.titre, style: theme.textTheme.headlineSmall),
+            ),
+          ],
+        ),
+        if (f.categorie != null) ...[
+          const SizedBox(height: Esp.m),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Pastille(f.categorie!, ton: Ton.info),
+          ),
+        ],
+        const SizedBox(height: Esp.l),
+        CarteSection(
+          titre: 'Description',
+          icone: Icons.info_outline,
+          enfants: [Text(f.description ?? 'Aucune description.')],
+        ),
+        const SizedBox(height: Esp.s),
+        Consumer(
+          builder: (context, ref, _) => ref
+              .watch(estPersonnelProvider)
+              .when(
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error: (e, _) => Text(humanError(e)),
-                data: (estPersonnel) =>
-                    estPersonnel ? _blocPersonnel(id) : _blocApprenant(id),
+                data: (estPersonnel) => estPersonnel
+                    ? _blocPersonnel(ref, id)
+                    : _blocApprenant(ref, id),
               ),
-            ],
-          ),
         ),
-      ),
+      ],
     );
   }
 }

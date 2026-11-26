@@ -13,11 +13,23 @@ class Utilisateur {
   final String? nom;
   final String? prenom;
 
-  String get nomComplet => '${prenom ?? ''} ${nom ?? ''}'.trim();
+  /// « Nom Prénom » (nom d'abord).
+  String get nomComplet => '${nom ?? ''} ${prenom ?? ''}'.trim();
 
+  /// Texte pour la recherche : le nom et le prénom, dans les deux ordres.
+  String get texteRecherche =>
+      '${nom ?? ''} ${prenom ?? ''} ${prenom ?? ''} ${nom ?? ''}';
+
+  /// Initiales : première lettre du nom, puis du prénom (« NT »).
   String get initiales {
-    final base = nomComplet.isEmpty ? email : nomComplet;
-    return base.isEmpty ? '?' : base.substring(0, 1).toUpperCase();
+    String l(String? s) {
+      final t = (s ?? '').trim();
+      return t.isEmpty ? '' : t.substring(0, 1).toUpperCase();
+    }
+
+    final i = '${l(nom)}${l(prenom)}';
+    if (i.isNotEmpty) return i;
+    return email.isEmpty ? '?' : email.substring(0, 1).toUpperCase();
   }
 
   factory Utilisateur.fromMap(Map<String, dynamic> m) => Utilisateur(

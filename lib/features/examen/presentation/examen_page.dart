@@ -4,7 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../shared/ui/ui.dart';
 import '../../../shared/utils/errors.dart';
+import '../../../shared/utils/lettres.dart';
+import '../../gamification/data/gamification_service.dart';
 import '../data/examen_service.dart';
 
 class ExamenPage extends ConsumerStatefulWidget {
@@ -121,14 +124,15 @@ class _ExamenPageState extends ConsumerState<ExamenPage>
     }
   }
 
+  int _sansReponse(ExamenSession s) =>
+      s.questions.where((q) => (_reponses[q.id] ?? {}).isEmpty).length;
+
   Future<void> _envoyer({bool auto = false}) async {
     final s = _session;
     if (s == null || _envoi || _termine) return;
 
     if (!auto) {
-      final vides = s.questions
-          .where((q) => (_reponses[q.id] ?? {}).isEmpty)
-          .length;
+      final vides = _sansReponse(s);
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -165,6 +169,7 @@ class _ExamenPageState extends ConsumerState<ExamenPage>
       _tick?.cancel();
       _sauve?.cancel();
       ref.invalidate(examenInfosProvider(widget.formationId));
+      ref.invalidate(mesPointsProvider); // +50 pts possibles
       setState(() {
         _resultat = res;
         _termine = true;
@@ -223,202 +228,258 @@ class _ExamenPageState extends ConsumerState<ExamenPage>
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _confirmerSortie();
       },
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Examen final'),
-          actions: [
-            if (enCours)
-              Padding(
-                padding: const EdgeInsets.only(right: 16),
-                child: Center(
-                  child: Text(
-                    _format(_restant),
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: urgent ? theme.colorScheme.error : null,
+      child: FondDegrade(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: AppBar(
+            title: const Text('Examen final'),
+            actions: [
+              if (enCours)
+                Padding(
+                  padding: const EdgeInsets.only(right: Esp.l),
+                  child: Center(
+                    child: Text(
+                      _format(_restant),
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: urgent ? theme.colorScheme.error : null,
+                      ),
                     ),
                   ),
                 ),
-              ),
-          ],
-          bottom: enCours
-              ? PreferredSize(
-                  preferredSize: const Size.fromHeight(4),
-                  child: LinearProgressIndicator(
-                    value: (_restant.inSeconds / total).clamp(0.0, 1.0),
-                    color: urgent ? theme.colorScheme.error : null,
-                  ),
-                )
-              : null,
+            ],
+            bottom: enCours
+                ? PreferredSize(
+                    preferredSize: const Size.fromHeight(4),
+                    child: LinearProgressIndicator(
+                      value: (_restant.inSeconds / total).clamp(0.0, 1.0),
+                      color: urgent ? theme.colorScheme.error : null,
+                    ),
+                  )
+                : null,
+          ),
+          body: _corps(theme),
         ),
-        body: _corps(theme),
       ),
     );
   }
 
   Widget _corps(ThemeData theme) {
     if (_erreur != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(humanError(_erreur!), textAlign: TextAlign.center),
-              const SizedBox(height: 16),
-              FilledButton(
-                onPressed: () => context.pop(),
-                child: const Text('Retour'),
-              ),
-            ],
-          ),
+      return EtatVide(
+        message: humanError(_erreur!),
+        icone: Icons.error_outline,
+        bouton: FilledButton(
+          onPressed: () => context.pop(),
+          child: const Text('Retour'),
         ),
       );
     }
     final s = _session;
     if (s == null) return const Center(child: CircularProgressIndicator());
-    if (_resultat != null) return _resultatView(theme, _resultat!);
-    return _formulaire(theme, s);
-  }
 
-  Widget _formulaire(ThemeData theme, ExamenSession s) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
+    final total = s.questions.length;
+    final repondues = total - _sansReponse(s);
+
+    return Column(
       children: [
-        Text(s.titre, style: theme.textTheme.headlineSmall),
-        const SizedBox(height: 4),
-        Text(
-          'Note minimale pour réussir : ${s.noteMin} %. '
-          'Plusieurs réponses peuvent être justes. '
-          'Vos réponses sont enregistrées automatiquement.',
-        ),
-        const SizedBox(height: 16),
-        for (var i = 0; i < s.questions.length; i++)
-          Card(
-            margin: const EdgeInsets.only(bottom: 12),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Text(
-                      '${i + 1}. ${s.questions[i].enonce}',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                  ),
-                  for (final c in s.questions[i].choix)
-                    CheckboxListTile(
-                      controlAffinity: ListTileControlAffinity.leading,
-                      title: Text(c.texte),
-                      value: (_reponses[s.questions[i].id] ?? {}).contains(
-                        c.id,
-                      ),
-                      onChanged: _envoi
-                          ? null
-                          : (v) => setState(() {
-                              final set = _reponses.putIfAbsent(
-                                s.questions[i].id,
-                                () => <String>{},
-                              );
-                              if (v == true) {
-                                set.add(c.id);
-                              } else {
-                                set.remove(c.id);
-                              }
-                              _sale = true;
-                            }),
-                    ),
-                ],
+        Expanded(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: ListView(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: Esp.page,
+                  vertical: Esp.l,
+                ),
+                children: _resultat != null
+                    ? _resultatView(theme, _resultat!)
+                    : _formulaire(theme, s),
               ),
             ),
           ),
-        const SizedBox(height: 8),
-        FilledButton(
-          onPressed: _envoi ? null : () => _envoyer(),
-          child: _envoi
-              ? const SizedBox(
-                  height: 20,
-                  width: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('Soumettre l\'examen'),
         ),
+        if (_resultat == null)
+          _BarreSoumettre(
+            repondues: repondues,
+            total: total,
+            envoi: _envoi,
+            onPressed: () => _envoyer(),
+          ),
       ],
     );
   }
 
-  Widget _resultatView(ThemeData theme, ExamenResultat r) {
-    final couleur = r.reussi ? Colors.green : theme.colorScheme.error;
-    return ListView(
-      padding: const EdgeInsets.all(24),
-      children: [
-        const SizedBox(height: 24),
-        Icon(
-          r.reussi ? Icons.emoji_events : Icons.sentiment_dissatisfied,
-          size: 72,
-          color: couleur,
+  List<Widget> _formulaire(ThemeData theme, ExamenSession s) {
+    final total = s.questions.length;
+
+    return [
+      Text(s.titre, style: theme.textTheme.headlineSmall),
+      const SizedBox(height: Esp.xs),
+      Text(
+        'Note minimale pour réussir : ${s.noteMin} %. ',
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
         ),
-        const SizedBox(height: 16),
-        Center(
-          child: Text(
-            '${r.score} %',
-            style: theme.textTheme.displayMedium?.copyWith(color: couleur),
-          ),
+      ),
+      const SizedBox(height: Esp.l),
+      for (var i = 0; i < total; i++)
+        CarteSection(
+          titre: '${i + 1}. ${s.questions[i].enonce}',
+          enfants: [
+            for (final e in s.questions[i].choix.asMap().entries)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                enabled: !_envoi,
+                selected: (_reponses[s.questions[i].id] ?? {}).contains(
+                  e.value.id,
+                ),
+                leading: Icon(
+                  (_reponses[s.questions[i].id] ?? {}).contains(e.value.id)
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked,
+                ),
+                title: Text('${lettreChoix(e.key)}. ${e.value.texte}'),
+                onTap: () => setState(() {
+                  _reponses[s.questions[i].id] = {e.value.id};
+                  _sale = true;
+                }),
+              ),
+          ],
         ),
-        const SizedBox(height: 8),
-        Center(
-          child: Text(
-            r.reussi ? 'Bravo, examen réussi !' : 'Examen non réussi',
-            style: theme.textTheme.titleLarge,
-          ),
+      const SizedBox(height: Esp.s),
+    ];
+  }
+
+  List<Widget> _resultatView(ThemeData theme, ExamenResultat r) {
+    final couleur = r.reussi ? couleurSucces(context) : theme.colorScheme.error;
+
+    return [
+      const SizedBox(height: Esp.l),
+      Icon(
+        r.reussi ? Icons.emoji_events : Icons.sentiment_dissatisfied,
+        size: 72,
+        color: couleur,
+      ),
+      const SizedBox(height: Esp.l),
+      Center(
+        child: Text(
+          '${r.score} %',
+          style: theme.textTheme.displayMedium?.copyWith(color: couleur),
         ),
-        const SizedBox(height: 8),
-        Center(
+      ),
+      const SizedBox(height: Esp.s),
+      Center(
+        child: Text(
+          r.reussi ? 'Bravo, examen réussi !' : 'Examen non réussi',
+          style: theme.textTheme.titleLarge,
+        ),
+      ),
+      const SizedBox(height: Esp.s),
+      Center(
+        child: Text(
+          '${r.bonnes} bonne(s) réponse(s) sur ${r.total} '
+          '(minimum requis : ${r.noteMin} %)',
+          textAlign: TextAlign.center,
+        ),
+      ),
+      if (_autoSoumis) ...[
+        const SizedBox(height: Esp.s),
+        const Center(
           child: Text(
-            '${r.bonnes} bonne(s) réponse(s) sur ${r.total} '
-            '(minimum requis : ${r.noteMin} %)',
+            'Le temps était écoulé : l\'examen a été soumis automatiquement.',
             textAlign: TextAlign.center,
           ),
         ),
-        if (_autoSoumis) ...[
-          const SizedBox(height: 8),
-          const Center(
-            child: Text(
-              'Le temps était écoulé : l\'examen a été soumis automatiquement.',
-              textAlign: TextAlign.center,
-            ),
+      ],
+      if (!r.reussi) ...[
+        const SizedBox(height: Esp.s),
+        Center(
+          child: Text(
+            r.tentativesRestantes > 0
+                ? 'Il vous reste ${r.tentativesRestantes} tentative(s).'
+                : r.prochaine != null
+                ? 'Plus de tentatives pour le moment. '
+                      'Vous pourrez retenter ${quandRetenter(r.prochaine!)}.'
+                : 'Vous n\'avez plus de tentatives.',
+            textAlign: TextAlign.center,
           ),
-        ],
-        if (!r.reussi) ...[
-          const SizedBox(height: 8),
-          Center(
-            child: Text(
-              r.tentativesRestantes > 0
-                  ? 'Il vous reste ${r.tentativesRestantes} tentative(s).'
-                  : r.prochaine != null
-                  ? 'Plus de tentatives pour le moment. '
-                        'Vous pourrez retenter ${quandRetenter(r.prochaine!)}.'
-                  : 'Vous n\'avez plus de tentatives.',
-              textAlign: TextAlign.center,
-            ),
-          ),
-        ],
-        const SizedBox(height: 32),
-        if (r.reussi) ...[
-          FilledButton(
-            onPressed: () => context.go('/mes-formations'),
-            child: const Text('Obtenir mon certificat'),
-          ),
-          const SizedBox(height: 8),
-        ],
-        OutlinedButton(
-          onPressed: () =>
-              context.go('/catalogue/formation/${widget.formationId}/cours'),
-          child: const Text('Retour au cours'),
         ),
       ],
+      const SizedBox(height: Esp.xl),
+      if (r.reussi) ...[
+        FilledButton(
+          onPressed: () => context.go('/mes-formations'),
+          child: const Text('Obtenir mon certificat'),
+        ),
+        const SizedBox(height: Esp.s),
+      ],
+      OutlinedButton(
+        onPressed: () =>
+            context.go('/catalogue/formation/${widget.formationId}/cours'),
+        child: const Text('Retour au cours'),
+      ),
+    ];
+  }
+}
+
+/// Barre fixe en bas : compteur de réponses + bouton Soumettre.
+class _BarreSoumettre extends StatelessWidget {
+  const _BarreSoumettre({
+    required this.repondues,
+    required this.total,
+    required this.envoi,
+    required this.onPressed,
+  });
+
+  final int repondues;
+  final int total;
+  final bool envoi;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        border: Border(top: BorderSide(color: cs.outlineVariant)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            Esp.page,
+            Esp.m,
+            Esp.page,
+            Esp.m,
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '$repondues / $total répondue(s)',
+                      style: theme.textTheme.titleSmall,
+                    ),
+                  ),
+                  BoutonChargement(
+                    label: 'Soumettre',
+                    icone: Icons.send,
+                    labelChargement: 'Envoi…',
+                    chargement: envoi,
+                    onPressed: onPressed,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

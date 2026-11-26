@@ -3,23 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../../shared/widgets/async_body.dart';
+import '../../../shared/ui/ui.dart';
 import '../../../shared/widgets/learner_shell.dart';
 import '../../certificats/data/certificats_service.dart';
 import '../domain/formation.dart';
 import 'catalogue_providers.dart';
-
-/// Minuscules + sans accents, pour une recherche tolérante.
-String _norm(String s) {
-  const avec = 'àâäáãçéèêëíìîïñóòôöõúùûüýÿœ';
-  const sans = 'aaaaaceeeeiiiinooooouuuuyyo';
-  final b = StringBuffer();
-  for (final c in s.toLowerCase().split('')) {
-    final i = avec.indexOf(c);
-    b.write(i >= 0 ? sans[i] : c);
-  }
-  return b.toString();
-}
 
 class MesFormationsPage extends ConsumerStatefulWidget {
   const MesFormationsPage({super.key});
@@ -42,11 +30,11 @@ class _MesFormationsPageState extends ConsumerState<MesFormationsPage> {
   }
 
   List<MaFormation> _filtrer(List<MaFormation> items) {
-    final q = _norm(_requete.trim());
+    final q = normaliser(_requete.trim());
     if (q.isEmpty) return items;
     return items.where((m) {
       final f = m.formation;
-      final texte = _norm(
+      final texte = normaliser(
         '${f.titre} ${f.description ?? ''} ${f.categorie ?? ''}',
       );
       return texte.contains(q);
@@ -80,150 +68,74 @@ class _MesFormationsPageState extends ConsumerState<MesFormationsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final mes = ref.watch(mesFormationsProvider);
     final theme = Theme.of(context);
 
-    return Scaffold(
-      appBar: AppBar(
-        leading: const MenuButton(),
-        title: const Text('Mes formations'),
+    return PageAsync<List<MaFormation>>(
+      titre: 'Mes formations',
+      leading: const MenuButton(),
+      largeurMax: 960,
+      haut: BarreRecherche(
+        controller: _recherche,
+        hint: 'Rechercher dans mes formations…',
+        onChanged: (v) => setState(() => _requete = v),
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: TextField(
-              controller: _recherche,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                hintText: 'Rechercher dans mes formations…',
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: _requete.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: 'Effacer',
-                        icon: const Icon(Icons.close),
-                        onPressed: () {
-                          _recherche.clear();
-                          setState(() => _requete = '');
-                        },
+      value: ref.watch(mesFormationsProvider),
+      onRetry: () => ref.invalidate(mesFormationsProvider),
+      onRefresh: () async {
+        ref.invalidate(mesFormationsProvider);
+        await ref.read(mesFormationsProvider.future);
+      },
+      enfants: (tous) {
+        final items = _filtrer(tous);
+        if (items.isEmpty) {
+          return [
+            const SizedBox(height: 80),
+            EtatVide(
+              icone: tous.isEmpty ? Icons.school_outlined : Icons.search_off,
+              message: tous.isEmpty
+                  ? 'Vous n’êtes inscrit à aucune formation.'
+                  : 'Aucun résultat pour « ${_requete.trim()} ».',
+              bouton: tous.isEmpty
+                  ? FilledButton.tonal(
+                      onPressed: () => context.go('/catalogue'),
+                      child: const Text('Explorer le catalogue'),
+                    )
+                  : null,
+            ),
+          ];
+        }
+        return [
+          GrilleCartes(
+            enfants: [
+              for (final m in items)
+                CarteTap(
+                  icone: iconeCategorie(m.formation.categorie),
+                  onTap: () => context.go(
+                    '/catalogue/formation/${m.formation.id}/cours',
+                  ),
+                  enfants: [
+                    Text(m.formation.titre, style: theme.textTheme.titleMedium),
+                    const SizedBox(height: Esp.m),
+                    BarreProgression(
+                      pourcentage: m.pourcentage,
+                      etiquette: '${m.pourcentage} % terminé',
+                    ),
+                    if (m.pourcentage >= 100) ...[
+                      const SizedBox(height: Esp.m),
+                      BoutonChargement(
+                        icone: Icons.workspace_premium_outlined,
+                        label: 'Obtenir mon certificat',
+                        labelChargement: 'Génération…',
+                        chargement: _busyId == m.formation.id,
+                        onPressed: () => _certificat(m.formation.id),
                       ),
-                border: const OutlineInputBorder(),
-                isDense: true,
-              ),
-              onChanged: (v) => setState(() => _requete = v),
-            ),
+                    ],
+                  ],
+                ),
+            ],
           ),
-          Expanded(
-            child: AsyncBody<List<MaFormation>>(
-              value: mes,
-              onRetry: () => ref.invalidate(mesFormationsProvider),
-              data: (tous) {
-                final items = _filtrer(tous);
-                return RefreshIndicator(
-                  onRefresh: () async {
-                    ref.invalidate(mesFormationsProvider);
-                    await ref.read(mesFormationsProvider.future);
-                  },
-                  child: items.isEmpty
-                      ? ListView(
-                          children: [
-                            const SizedBox(height: 120),
-                            Center(
-                              child: Text(
-                                tous.isEmpty
-                                    ? 'Vous n’êtes inscrit à aucune formation.'
-                                    : 'Aucun résultat pour « ${_requete.trim()} ».',
-                              ),
-                            ),
-                            if (tous.isEmpty) ...[
-                              const SizedBox(height: 12),
-                              Center(
-                                child: FilledButton.tonal(
-                                  onPressed: () => context.go('/catalogue'),
-                                  child: const Text('Explorer le catalogue'),
-                                ),
-                              ),
-                            ],
-                          ],
-                        )
-                      : ListView.separated(
-                          keyboardDismissBehavior:
-                              ScrollViewKeyboardDismissBehavior.onDrag,
-                          padding: const EdgeInsets.all(16),
-                          itemCount: items.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: 12),
-                          itemBuilder: (context, i) {
-                            final m = items[i];
-                            final termine = m.pourcentage >= 100;
-                            final enCours = _busyId == m.formation.id;
-                            return Card(
-                              clipBehavior: Clip.antiAlias,
-                              child: InkWell(
-                                onTap: () => context.go(
-                                  '/catalogue/formation/${m.formation.id}/cours',
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(16),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        m.formation.titre,
-                                        style: theme.textTheme.titleMedium,
-                                      ),
-                                      const SizedBox(height: 12),
-                                      LinearProgressIndicator(
-                                        value: m.pourcentage / 100,
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        '${m.pourcentage} % terminé',
-                                        style: theme.textTheme.labelMedium,
-                                      ),
-                                      if (termine) ...[
-                                        const SizedBox(height: 12),
-                                        FilledButton.icon(
-                                          onPressed: enCours
-                                              ? null
-                                              : () => _certificat(
-                                                  m.formation.id,
-                                                ),
-                                          icon: enCours
-                                              ? const SizedBox(
-                                                  width: 16,
-                                                  height: 16,
-                                                  child:
-                                                      CircularProgressIndicator(
-                                                        strokeWidth: 2,
-                                                      ),
-                                                )
-                                              : const Icon(
-                                                  Icons
-                                                      .workspace_premium_outlined,
-                                                ),
-                                          label: Text(
-                                            enCours
-                                                ? 'Génération…'
-                                                : 'Obtenir mon certificat',
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
+        ];
+      },
     );
   }
 }
